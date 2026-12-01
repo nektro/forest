@@ -1,0 +1,53 @@
+# A comment.
+# <- comment
+project('demo', 'c', version : '1.0')
+# <- function.builtin
+#       ^ string
+#                    ^ variable.parameter
+#                            ^ punctuation.delimiter
+cc = meson.get_compiler('c')
+# <- variable
+#  ^ operator
+#    ^ variable.builtin
+#         ^ punctuation.delimiter
+#          ^ function.method.call
+deps = [dependency('zlib'), my_dep(1, 0x1F)]
+#      ^ punctuation.bracket
+#       ^ function.builtin
+#                           ^ function.call
+#                                  ^ number
+#                                     ^ number
+msg = f'built @name@ on\t@0@'
+#     ^ string
+#             ^ string.special
+#                       ^ string.escape
+#                         ^ string
+if host_machine.system() == 'linux' and not opt
+# <- keyword.conditional
+#  ^ variable.builtin
+#                        ^ operator
+#                                   ^ keyword.operator
+#                                       ^ keyword.operator
+  x = a ? true : false
+  #     ^ operator
+  #       ^ boolean
+  #            ^ operator
+elif 'a' not in list
+# <- keyword.conditional
+#        ^ keyword.operator
+#            ^ keyword.operator
+else
+# <- keyword.conditional
+endif
+# <- keyword.conditional
+foreach k, v : {'a': 1}
+# <- keyword.repeat
+#       ^ variable
+#            ^ punctuation.delimiter
+#                  ^ punctuation.delimiter
+  continue
+  # <- keyword.repeat
+endforeach
+# <- keyword.repeat
+x = '''#include <stdio.h>'''
+#      ^ string

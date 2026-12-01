@@ -1,0 +1,247 @@
+================================================================================
+Precedence
+================================================================================
+x = a + b * c - d / e % f
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (assignment
+    left: (identifier)
+    right: (binary_expression
+      left: (binary_expression
+        left: (identifier)
+        right: (binary_expression
+          left: (identifier)
+          right: (identifier)))
+      right: (binary_expression
+        left: (binary_expression
+          left: (identifier)
+          right: (identifier))
+        right: (identifier)))))
+
+================================================================================
+Boolean operators
+================================================================================
+x = a or b and not c
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (assignment
+    left: (identifier)
+    right: (binary_expression
+      left: (identifier)
+      right: (binary_expression
+        left: (identifier)
+        right: (unary_expression
+          operand: (identifier))))))
+
+================================================================================
+Comparisons
+================================================================================
+x = a == b
+y = a != b and c < d or e >= f
+z = 'a' in l and 'b' not in l
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (assignment
+    left: (identifier)
+    right: (binary_expression
+      left: (identifier)
+      right: (identifier)))
+  (assignment
+    left: (identifier)
+    right: (binary_expression
+      left: (binary_expression
+        left: (binary_expression
+          left: (identifier)
+          right: (identifier))
+        right: (binary_expression
+          left: (identifier)
+          right: (identifier)))
+      right: (binary_expression
+        left: (identifier)
+        right: (identifier))))
+  (assignment
+    left: (identifier)
+    right: (binary_expression
+      left: (binary_expression
+        left: (string)
+        right: (identifier))
+      right: (binary_expression
+        left: (string)
+        right: (identifier)))))
+
+================================================================================
+Unary operators bind to postfix expressions
+================================================================================
+x = not a == b
+y = -a.b() * c
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (assignment
+    left: (identifier)
+    right: (binary_expression
+      left: (unary_expression
+        operand: (identifier))
+      right: (identifier)))
+  (assignment
+    left: (identifier)
+    right: (binary_expression
+      left: (unary_expression
+        operand: (method_call
+          object: (identifier)
+          method: (identifier)
+          arguments: (argument_list)))
+      right: (identifier))))
+
+================================================================================
+Conditional expression
+================================================================================
+x = a ? b : c
+y = a or b ? f(c) : [d]
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (assignment
+    left: (identifier)
+    right: (conditional_expression
+      condition: (identifier)
+      consequence: (identifier)
+      alternative: (identifier)))
+  (assignment
+    left: (identifier)
+    right: (conditional_expression
+      condition: (binary_expression
+        left: (identifier)
+        right: (identifier))
+      consequence: (call_expression
+        function: (identifier)
+        arguments: (argument_list
+          (identifier)))
+      alternative: (array
+        (identifier)))))
+
+================================================================================
+Method calls and subscripts
+================================================================================
+cc = meson.get_compiler('c')
+v = 'a,b'.split(',')[0].strip()
+w = (a + b).to_string()
+n = [[1]][0][0]
+d = {'k': 'v'}['k']
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (assignment
+    left: (identifier)
+    right: (method_call
+      object: (identifier)
+      method: (identifier)
+      arguments: (argument_list
+        (string))))
+  (assignment
+    left: (identifier)
+    right: (method_call
+      object: (subscript_expression
+        object: (method_call
+          object: (string)
+          method: (identifier)
+          arguments: (argument_list
+            (string)))
+        index: (integer))
+      method: (identifier)
+      arguments: (argument_list)))
+  (assignment
+    left: (identifier)
+    right: (method_call
+      object: (parenthesized_expression
+        (binary_expression
+          left: (identifier)
+          right: (identifier)))
+      method: (identifier)
+      arguments: (argument_list)))
+  (assignment
+    left: (identifier)
+    right: (subscript_expression
+      object: (subscript_expression
+        object: (array
+          (array
+            (integer)))
+        index: (integer))
+      index: (integer)))
+  (assignment
+    left: (identifier)
+    right: (subscript_expression
+      object: (dictionary
+        (pair
+          key: (string)
+          value: (string)))
+      index: (string))))
+
+================================================================================
+Literals
+================================================================================
+x = [0, 42, 0x1F, 0o17, 0b101, true, false]
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (assignment
+    left: (identifier)
+    right: (array
+      (integer)
+      (integer)
+      (integer)
+      (integer)
+      (integer)
+      (boolean)
+      (boolean))))
+
+================================================================================
+Dictionaries
+================================================================================
+d = {}
+e = {'a': 1, 'b' + c: [2], }
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (assignment
+    left: (identifier)
+    right: (dictionary))
+  (assignment
+    left: (identifier)
+    right: (dictionary
+      (pair
+        key: (string)
+        value: (integer))
+      (pair
+        key: (binary_expression
+          left: (string)
+          right: (identifier))
+        value: (array
+          (integer))))))
+
+================================================================================
+Empty argument lists and arrays
+================================================================================
+f()
+x = []
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (call_expression
+    function: (identifier)
+    arguments: (argument_list))
+  (assignment
+    left: (identifier)
+    right: (array)))

@@ -1,0 +1,246 @@
+================================================================================
+Assignments
+================================================================================
+x = 1
+y += [2]
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (assignment
+    left: (identifier)
+    right: (integer))
+  (assignment
+    left: (identifier)
+    right: (array
+      (integer))))
+
+================================================================================
+Function calls with keyword arguments
+================================================================================
+project('demo', 'c',
+  version : '1.0',
+  default_options : ['warning_level=3'],
+)
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (call_expression
+    function: (identifier)
+    arguments: (argument_list
+      (string)
+      (string)
+      (keyword_argument
+        name: (identifier)
+        value: (string))
+      (keyword_argument
+        name: (identifier)
+        value: (array
+          (string))))))
+
+================================================================================
+Blank lines and comments
+================================================================================
+
+# leading comment
+
+a = 1  # trailing
+
+
+b = 2
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (comment)
+  (assignment
+    left: (identifier)
+    right: (integer))
+  (comment)
+  (assignment
+    left: (identifier)
+    right: (integer)))
+
+================================================================================
+No trailing line break
+================================================================================
+message('hi')
+--------------------------------------------------------------------------------
+
+(source_file
+  (call_expression
+    function: (identifier)
+    arguments: (argument_list
+      (string))))
+
+================================================================================
+If, elif and else
+================================================================================
+if a
+  x = 1
+elif b
+
+  # comment
+  x = 2
+else
+  x = 3
+endif
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (if_statement
+    condition: (identifier)
+    consequence: (block
+      (assignment
+        left: (identifier)
+        right: (integer)))
+    alternative: (elif_clause
+      condition: (identifier)
+      (comment)
+      consequence: (block
+        (assignment
+          left: (identifier)
+          right: (integer))))
+    alternative: (else_clause
+      body: (block
+        (assignment
+          left: (identifier)
+          right: (integer))))))
+
+================================================================================
+Empty if
+================================================================================
+if a
+endif
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (if_statement
+    condition: (identifier)))
+
+================================================================================
+Foreach
+================================================================================
+foreach src : sources
+  message(src)
+endforeach
+foreach key, value : {'a': 1}
+  if key == 'a'
+    continue
+  endif
+  break
+endforeach
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (foreach_statement
+    variable: (identifier)
+    items: (identifier)
+    body: (block
+      (call_expression
+        function: (identifier)
+        arguments: (argument_list
+          (identifier)))))
+  (foreach_statement
+    variable: (identifier)
+    variable: (identifier)
+    items: (dictionary
+      (pair
+        key: (string)
+        value: (integer)))
+    body: (block
+      (if_statement
+        condition: (binary_expression
+          left: (identifier)
+          right: (string))
+        consequence: (block
+          (continue_statement)))
+      (break_statement))))
+
+================================================================================
+Testcase
+================================================================================
+testcase expect_error('boom')
+  error('boom')
+endtestcase
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (testcase_statement
+    condition: (call_expression
+      function: (identifier)
+      arguments: (argument_list
+        (string)))
+    body: (block
+      (call_expression
+        function: (identifier)
+        arguments: (argument_list
+          (string))))))
+
+================================================================================
+Line continuation
+================================================================================
+x = a \
+  + b
+y = c \  # comment
+  + d
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (assignment
+    left: (identifier)
+    right: (binary_expression
+      left: (identifier)
+      right: (identifier)))
+  (assignment
+    left: (identifier)
+    right: (binary_expression
+      left: (identifier)
+      right: (identifier))))
+
+================================================================================
+Line breaks inside brackets
+================================================================================
+x = [
+  'a',
+  'b',
+]
+y = {
+  'k':
+    'v',
+}
+z = f(
+  a
+  ,
+  b : 1
+)
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (assignment
+    left: (identifier)
+    right: (array
+      (string)
+      (string)))
+  (assignment
+    left: (identifier)
+    right: (dictionary
+      (pair
+        key: (string)
+        value: (string))))
+  (assignment
+    left: (identifier)
+    right: (call_expression
+      function: (identifier)
+      arguments: (argument_list
+        (identifier)
+        (keyword_argument
+          name: (identifier)
+          value: (integer))))))

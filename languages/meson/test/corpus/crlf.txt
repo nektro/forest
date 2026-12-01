@@ -1,0 +1,30 @@
+================================================================================
+CRLF line endings
+================================================================================
+if a
+  x = 1
+else
+  x = 2
+endif
+y = [
+  1,
+]
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (if_statement
+    condition: (identifier)
+    consequence: (block
+      (assignment
+        left: (identifier)
+        right: (integer)))
+    alternative: (else_clause
+      body: (block
+        (assignment
+          left: (identifier)
+          right: (integer)))))
+  (assignment
+    left: (identifier)
+    right: (array
+      (integer))))
