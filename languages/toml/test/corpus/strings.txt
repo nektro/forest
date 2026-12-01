@@ -1,0 +1,123 @@
+==================
+Basic strings
+==================
+a = "plain"
+b = "I'm a string. \"You can quote me\". Name\tJos\u00E9\nLocation\tSF."
+c = "\U0001F600 \e \x41"
+d = ""
+
+---
+
+(document
+  (pair
+    key: (bare_key)
+    value: (string
+      (string_content)))
+  (pair
+    key: (bare_key)
+    value: (string
+      (string_content)
+      (escape_sequence)
+      (string_content)
+      (escape_sequence)
+      (string_content)
+      (escape_sequence)
+      (string_content)
+      (escape_sequence)
+      (escape_sequence)
+      (string_content)
+      (escape_sequence)
+      (string_content)))
+  (pair
+    key: (bare_key)
+    value: (string
+      (escape_sequence)
+      (string_content)
+      (escape_sequence)
+      (string_content)
+      (escape_sequence)))
+  (pair
+    key: (bare_key)
+    value: (string)))
+
+==================
+Multi-line basic strings
+==================
+a = """
+Roses are red
+Violets are blue"""
+b = """\
+  The quick brown \
+  fox."""
+c = """Here are two quotation marks: "". Simple enough."""
+d = """""five quotes"""""
+e = """"""
+
+---
+
+(document
+  (pair
+    key: (bare_key)
+    value: (string
+      (string_content)))
+  (pair
+    key: (bare_key)
+    value: (string
+      (escape_sequence)
+      (string_content)
+      (escape_sequence)
+      (string_content)))
+  (pair
+    key: (bare_key)
+    value: (string
+      (string_content)))
+  (pair
+    key: (bare_key)
+    value: (string
+      (string_content)))
+  (pair
+    key: (bare_key)
+    value: (string)))
+
+==================
+Literal strings
+==================
+winpath = 'C:\Users\nodejs\templates'
+quoted = 'Tom "Dubs" Preston-Werner'
+empty = ''
+
+---
+
+(document
+  (pair
+    key: (bare_key)
+    value: (literal_string))
+  (pair
+    key: (bare_key)
+    value: (literal_string))
+  (pair
+    key: (bare_key)
+    value: (literal_string)))
+
+==================
+Multi-line literal strings
+==================
+regex = '''I [dw]on't need \d{2} apples'''
+lines = '''
+The first newline is
+trimmed in raw strings.
+'''
+quot = '''''that's'''''
+
+---
+
+(document
+  (pair
+    key: (bare_key)
+    value: (literal_string))
+  (pair
+    key: (bare_key)
+    value: (literal_string))
+  (pair
+    key: (bare_key)
+    value: (literal_string)))

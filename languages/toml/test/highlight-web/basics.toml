@@ -1,0 +1,53 @@
+# A comment.
+# <- comment
+title = "TOML \"Example\""
+# <- property
+#     ^ operator
+#       ^ string
+#             ^ string.escape
+"quoted key".bare = 'literal'
+# <- property
+#           ^ punctuation.delimiter
+#            ^ property
+#                   ^ string
+ints = [1_000, 0xff_ff, 0o17, 0b1010]
+#      ^ punctuation.bracket
+#       ^ number
+#            ^ punctuation.delimiter
+#                             ^ number
+floats = { a = 1.5e3, b = -inf, c = nan }
+#        ^ punctuation.bracket
+#          ^ property
+#              ^ number
+#                         ^ number
+#                                   ^ number
+yes = true
+#     ^ boolean
+dates = [1979-05-27T07:32:00Z, 1979-05-27 07:32:00, 1979-05-27, 07:32]
+#        ^ string.special
+#                              ^ string.special
+#                                                   ^ string.special
+#                                                               ^ string.special
+ml = """
+one\
+  two\u00e9"""
+# <- string.escape
+#    ^ string.escape
+#           ^ string
+
+[server.'quoted'] # trailing
+# <- punctuation.bracket
+#^ type
+#      ^ punctuation.delimiter
+#       ^ type
+#                 ^ comment
+true = false
+# <- property
+#      ^ boolean
+
+[[products]]
+# <- punctuation.bracket
+# ^ type
+#          ^ punctuation.bracket
+name = "Hammer"
+# <- property

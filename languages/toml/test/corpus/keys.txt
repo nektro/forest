@@ -1,0 +1,153 @@
+==================
+Bare keys
+==================
+key = 1
+bare_key-2 = 2
+1234 = 3
+true = 4
+inf = 5
+
+---
+
+(document
+  (pair
+    key: (bare_key)
+    value: (integer))
+  (pair
+    key: (bare_key)
+    value: (integer))
+  (pair
+    key: (bare_key)
+    value: (integer))
+  (pair
+    key: (bare_key)
+    value: (integer))
+  (pair
+    key: (bare_key)
+    value: (integer)))
+
+==================
+Quoted keys
+==================
+"127.0.0.1" = 1
+"ʎǝʞ" = 2
+"tab\tkey" = 3
+'key2' = 4
+"" = 5
+
+---
+
+(document
+  (pair
+    key: (quoted_key
+      (string_content))
+    value: (integer))
+  (pair
+    key: (quoted_key
+      (string_content))
+    value: (integer))
+  (pair
+    key: (quoted_key
+      (string_content)
+      (escape_sequence)
+      (string_content))
+    value: (integer))
+  (pair
+    key: (quoted_key)
+    value: (integer))
+  (pair
+    key: (quoted_key)
+    value: (integer)))
+
+==================
+Dotted keys
+==================
+physical.color = "orange"
+site."google.com" = true
+3.14159 = "pi"
+a . b . 'c' = 1
+
+---
+
+(document
+  (pair
+    key: (dotted_key
+      (bare_key)
+      (bare_key))
+    value: (string
+      (string_content)))
+  (pair
+    key: (dotted_key
+      (bare_key)
+      (quoted_key
+        (string_content)))
+    value: (boolean))
+  (pair
+    key: (dotted_key
+      (bare_key)
+      (bare_key))
+    value: (string
+      (string_content)))
+  (pair
+    key: (dotted_key
+      (bare_key)
+      (bare_key)
+      (quoted_key))
+    value: (integer)))
+
+==================
+Comments
+==================
+# full line
+key = "value" # trailing
+
+#
+other = 1 #no space
+
+---
+
+(document
+  (comment)
+  (pair
+    key: (bare_key)
+    value: (string
+      (string_content)))
+  (comment)
+  (comment)
+  (pair
+    key: (bare_key)
+    value: (integer))
+  (comment))
+
+==================
+Last line without a newline
+==================
+a = 1
+
+---
+
+(document
+  (pair
+    key: (bare_key)
+    value: (integer)))
+
+==================
+Empty document
+==================
+
+---
+
+(document)
+
+==================
+Only comments
+==================
+# a
+
+# b
+
+---
+
+(document
+  (comment)
+  (comment))

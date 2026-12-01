@@ -1,0 +1,46 @@
+==================
+A header after a pair on the same line
+==================
+a = 1 [b]
+
+---
+
+(document
+  (ERROR
+    (pair
+      key: (bare_key)
+      value: (integer)))
+  (table
+    name: (bare_key)))
+
+==================
+Two pairs on one line
+==================
+a = 1 b = 2
+
+---
+
+(document
+  (ERROR
+    (pair
+      key: (bare_key)
+      value: (integer)))
+  (pair
+    key: (bare_key)
+    value: (integer)))
+
+==================
+A newline in a basic string
+==================
+a = "one
+two"
+
+---
+
+(document
+  (pair
+    key: (bare_key)
+    value: (string
+      (string_content)
+      (ERROR)
+      (string_content))))

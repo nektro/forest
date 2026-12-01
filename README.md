@@ -34,6 +34,7 @@ A bundle of tree-sitter grammars.
 | SCSS | [languages/scss](languages/scss) | none |
 | SQL | [languages/sql](languages/sql) | none |
 | Swift | [languages/swift](languages/swift) | none |
+| TOML (1.0, and 1.1) | [languages/toml](languages/toml) | none |
 | TypeScript (and TSX) | [languages/typescript](languages/typescript) | none |
 | Verilog (IEEE 1364-2005) | [languages/verilog](languages/verilog) | none |
 | XML (and DTD) | [languages/xml](languages/xml) | none |

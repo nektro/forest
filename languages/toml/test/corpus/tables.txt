@@ -1,0 +1,144 @@
+==================
+Tables
+==================
+[table-1]
+key1 = "some string"
+key2 = 123
+
+[table-2]
+key1 = "another string"
+
+[ dog . "tater.man" ]
+type.name = "pug"
+
+[x] # comment
+
+---
+
+(document
+  (table
+    name: (bare_key)
+    (pair
+      key: (bare_key)
+      value: (string
+        (string_content)))
+    (pair
+      key: (bare_key)
+      value: (integer)))
+  (table
+    name: (bare_key)
+    (pair
+      key: (bare_key)
+      value: (string
+        (string_content))))
+  (table
+    name: (dotted_key
+      (bare_key)
+      (quoted_key
+        (string_content)))
+    (pair
+      key: (dotted_key
+        (bare_key)
+        (bare_key))
+      value: (string
+        (string_content))))
+  (table
+    name: (bare_key)
+    (comment)))
+
+==================
+Pairs before the first table
+==================
+name = "Fido"
+breed = "pug"
+
+[owner]
+name = "Regina Dogman"
+
+---
+
+(document
+  (pair
+    key: (bare_key)
+    value: (string
+      (string_content)))
+  (pair
+    key: (bare_key)
+    value: (string
+      (string_content)))
+  (table
+    name: (bare_key)
+    (pair
+      key: (bare_key)
+      value: (string
+        (string_content)))))
+
+==================
+Empty tables
+==================
+[a]
+[b]
+
+[c]
+
+---
+
+(document
+  (table
+    name: (bare_key))
+  (table
+    name: (bare_key))
+  (table
+    name: (bare_key)))
+
+==================
+Arrays of tables
+==================
+[[products]]
+name = "Hammer"
+
+[[products]]  # empty
+
+[[products]]
+name = "Nail"
+
+[[fruits.varieties]]
+name = "red delicious"
+
+[fruits.physical]
+color = "red"
+
+---
+
+(document
+  (table_array_element
+    name: (bare_key)
+    (pair
+      key: (bare_key)
+      value: (string
+        (string_content))))
+  (table_array_element
+    name: (bare_key)
+    (comment))
+  (table_array_element
+    name: (bare_key)
+    (pair
+      key: (bare_key)
+      value: (string
+        (string_content))))
+  (table_array_element
+    name: (dotted_key
+      (bare_key)
+      (bare_key))
+    (pair
+      key: (bare_key)
+      value: (string
+        (string_content))))
+  (table
+    name: (dotted_key
+      (bare_key)
+      (bare_key))
+    (pair
+      key: (bare_key)
+      value: (string
+        (string_content)))))

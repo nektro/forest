@@ -1,0 +1,149 @@
+==================
+Arrays
+==================
+integers = [ 1, 2, 3 ]
+colors = [ "red", 'yellow', """green""" ]
+nested = [ [ 1, 2 ], [3, 4, 5] ]
+mixed = [ 0.1, { x = 1 }, [] ]
+empty = []
+
+---
+
+(document
+  (pair
+    key: (bare_key)
+    value: (array
+      (integer)
+      (integer)
+      (integer)))
+  (pair
+    key: (bare_key)
+    value: (array
+      (string
+        (string_content))
+      (literal_string)
+      (string
+        (string_content))))
+  (pair
+    key: (bare_key)
+    value: (array
+      (array
+        (integer)
+        (integer))
+      (array
+        (integer)
+        (integer)
+        (integer))))
+  (pair
+    key: (bare_key)
+    value: (array
+      (float)
+      (inline_table
+        (pair
+          key: (bare_key)
+          value: (integer)))
+      (array)))
+  (pair
+    key: (bare_key)
+    value: (array)))
+
+==================
+Multi-line arrays
+==================
+a = [
+  1,
+  2, # comment
+
+  3,
+]
+b = [ # comment
+  1
+  ,
+  2
+]
+
+---
+
+(document
+  (pair
+    key: (bare_key)
+    value: (array
+      (integer)
+      (integer)
+      (comment)
+      (integer)))
+  (pair
+    key: (bare_key)
+    value: (array
+      (comment)
+      (integer)
+      (integer))))
+
+==================
+Inline tables
+==================
+name = { first = "Tom", last = "Preston-Werner" }
+point = { x = 1, y = 2 }
+animal = { type.name = "pug" }
+empty = {}
+
+---
+
+(document
+  (pair
+    key: (bare_key)
+    value: (inline_table
+      (pair
+        key: (bare_key)
+        value: (string
+          (string_content)))
+      (pair
+        key: (bare_key)
+        value: (string
+          (string_content)))))
+  (pair
+    key: (bare_key)
+    value: (inline_table
+      (pair
+        key: (bare_key)
+        value: (integer))
+      (pair
+        key: (bare_key)
+        value: (integer))))
+  (pair
+    key: (bare_key)
+    value: (inline_table
+      (pair
+        key: (dotted_key
+          (bare_key)
+          (bare_key))
+        value: (string
+          (string_content)))))
+  (pair
+    key: (bare_key)
+    value: (inline_table)))
+
+==================
+Inline tables over several lines (TOML 1.1)
+==================
+a = {
+  x = 1, # comment
+  y = { z = 2 },
+}
+
+---
+
+(document
+  (pair
+    key: (bare_key)
+    value: (inline_table
+      (pair
+        key: (bare_key)
+        value: (integer))
+      (comment)
+      (pair
+        key: (bare_key)
+        value: (inline_table
+          (pair
+            key: (bare_key)
+            value: (integer)))))))
