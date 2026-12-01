@@ -17,6 +17,7 @@ A bundle of tree-sitter grammars.
 | Diff (unified, git, combined, context and normal) | [languages/diff](languages/diff) | none |
 | Dockerfile | [languages/dockerfile](languages/dockerfile) | none |
 | gitattributes | [languages/gitattributes](languages/gitattributes) | none |
+| Gleam | [languages/gleam](languages/gleam) | none |
 | Go | [languages/go](languages/go) | none |
 | HTML | [languages/html](languages/html) | none |
 | Java | [languages/java](languages/java) | none |

@@ -1,0 +1,264 @@
+==================
+Empty file
+==================
+
+---
+
+(source_file)
+
+==================
+Comments
+==================
+//// Module docs
+/// Function docs
+// A comment
+///// Still a module comment
+---
+
+(source_file
+  (module_comment)
+  (doc_comment)
+  (comment)
+  (module_comment))
+
+==================
+Imports
+==================
+import gleam/io
+import gleam/option.{type Option, None, Some as S, map} as opt
+import x as _
+---
+
+(source_file
+  (import
+    module: (module
+      (identifier)
+      (identifier)))
+  (import
+    module: (module
+      (identifier)
+      (identifier))
+    (unqualified_import
+      name: (type_identifier))
+    (unqualified_import
+      name: (type_identifier))
+    (unqualified_import
+      name: (type_identifier)
+      alias: (type_identifier))
+    (unqualified_import
+      name: (identifier))
+    alias: (identifier))
+  (import
+    module: (module
+      (identifier))
+    alias: (discard)))
+
+==================
+Attributes and external functions
+==================
+@external(erlang, "lists", "reverse")
+@external(javascript, "./ffi.mjs", "reverse")
+pub fn reverse(list: List(a)) -> List(a)
+
+@deprecated("Use something else")
+@internal
+pub fn old() { Nil }
+---
+
+(source_file
+  (function
+    (attribute
+      name: (identifier)
+      arguments: (attribute_arguments
+        (identifier)
+        (string
+          (string_content))
+        (string
+          (string_content))))
+    (attribute
+      name: (identifier)
+      arguments: (attribute_arguments
+        (identifier)
+        (string
+          (string_content))
+        (string
+          (string_content))))
+    (visibility)
+    name: (identifier)
+    parameters: (parameters
+      (parameter
+        name: (identifier)
+        type: (type
+          name: (type_identifier)
+          arguments: (type_arguments
+            (type_variable)))))
+    return_type: (type
+      name: (type_identifier)
+      arguments: (type_arguments
+        (type_variable))))
+  (function
+    (attribute
+      name: (identifier)
+      arguments: (attribute_arguments
+        (string
+          (string_content))))
+    (attribute
+      name: (identifier))
+    (visibility)
+    name: (identifier)
+    parameters: (parameters)
+    body: (block
+      (constructor))))
+
+==================
+Functions with labels
+==================
+fn add(to x: Int, and _: Int, z) -> Int {
+  x + y
+}
+---
+
+(source_file
+  (function
+    name: (identifier)
+    parameters: (parameters
+      (parameter
+        label: (identifier)
+        name: (identifier)
+        type: (type
+          name: (type_identifier)))
+      (parameter
+        label: (identifier)
+        name: (discard)
+        type: (type
+          name: (type_identifier)))
+      (parameter
+        name: (identifier)))
+    return_type: (type
+      name: (type_identifier))
+    body: (block
+      (binary_expression
+        left: (identifier)
+        right: (identifier)))))
+
+==================
+Custom types
+==================
+pub type Option(a) {
+  Some(a)
+  @deprecated("no")
+  None
+}
+
+pub opaque type User {
+  User(name: String, age: Int)
+}
+
+pub type Dynamic
+---
+
+(source_file
+  (type_definition
+    (visibility)
+    name: (type_identifier)
+    parameters: (type_parameters
+      (identifier))
+    body: (variants
+      (variant
+        name: (type_identifier)
+        fields: (variant_fields
+          (variant_field
+            type: (type_variable))))
+      (variant
+        (attribute
+          name: (identifier)
+          arguments: (attribute_arguments
+            (string
+              (string_content))))
+        name: (type_identifier))))
+  (type_definition
+    (visibility)
+    (opaque)
+    name: (type_identifier)
+    body: (variants
+      (variant
+        name: (type_identifier)
+        fields: (variant_fields
+          (variant_field
+            label: (identifier)
+            type: (type
+              name: (type_identifier)))
+          (variant_field
+            label: (identifier)
+            type: (type
+              name: (type_identifier)))))))
+  (type_definition
+    (visibility)
+    name: (type_identifier)))
+
+==================
+Type aliases
+==================
+pub type Headers = List(#(String, String))
+type Handler(a) = fn(Request, a) -> dict.Dict(String, _)
+---
+
+(source_file
+  (type_alias
+    (visibility)
+    name: (type_identifier)
+    type: (type
+      name: (type_identifier)
+      arguments: (type_arguments
+        (tuple_type
+          (type
+            name: (type_identifier))
+          (type
+            name: (type_identifier))))))
+  (type_alias
+    name: (type_identifier)
+    parameters: (type_parameters
+      (identifier))
+    type: (function_type
+      (type
+        name: (type_identifier))
+      (type_variable)
+      return_type: (type
+        module: (identifier)
+        name: (type_identifier)
+        arguments: (type_arguments
+          (type
+            name: (type_identifier))
+          (type_hole))))))
+
+==================
+Constants
+==================
+pub const answer: Int = 42
+const items = [1, 2, 3]
+const pair = #("a", <<1, 2>>)
+---
+
+(source_file
+  (constant
+    (visibility)
+    name: (identifier)
+    type: (type
+      name: (type_identifier))
+    value: (integer))
+  (constant
+    name: (identifier)
+    value: (list
+      (integer)
+      (integer)
+      (integer)))
+  (constant
+    name: (identifier)
+    value: (tuple
+      (string
+        (string_content))
+      (bit_array
+        (bit_array_segment
+          value: (integer))
+        (bit_array_segment
+          value: (integer))))))

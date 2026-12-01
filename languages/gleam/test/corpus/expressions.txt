@@ -1,0 +1,474 @@
+==================
+Numbers
+==================
+const a = [1_000, 0xFF, 0o17, 0b1010, 1.5, 1., 2.0e-3]
+---
+
+(source_file
+  (constant
+    name: (identifier)
+    value: (list
+      (integer)
+      (integer)
+      (integer)
+      (integer)
+      (float)
+      (float)
+      (float))))
+
+==================
+Strings
+==================
+const s = "tab\there \"quoted\" \u{1F600}
+second line"
+---
+
+(source_file
+  (constant
+    name: (identifier)
+    value: (string
+      (string_content)
+      (escape_sequence)
+      (string_content)
+      (escape_sequence)
+      (string_content)
+      (escape_sequence)
+      (string_content)
+      (escape_sequence)
+      (string_content))))
+
+==================
+Let and let assert
+==================
+fn f() {
+  let x: Int = 1
+  let assert Ok(y) = parse(x) as "bad input"
+  let assert [first, ..] = items
+}
+---
+
+(source_file
+  (function
+    name: (identifier)
+    parameters: (parameters)
+    body: (block
+      (let
+        pattern: (identifier)
+        type: (type
+          name: (type_identifier))
+        value: (integer))
+      (let_assert
+        pattern: (record_pattern
+          name: (type_identifier)
+          arguments: (record_pattern_arguments
+            (record_pattern_argument
+              value: (identifier))))
+        value: (call
+          function: (identifier)
+          arguments: (arguments
+            (argument
+              value: (identifier))))
+        message: (string
+          (string_content)))
+      (let_assert
+        pattern: (list_pattern
+          (identifier)
+          (list_pattern_tail))
+        value: (identifier)))))
+
+==================
+Use
+==================
+fn f() {
+  use <- bool.guard(when: x, return: Nil)
+  use a, b: Int <- with(1)
+  a
+}
+---
+
+(source_file
+  (function
+    name: (identifier)
+    parameters: (parameters)
+    body: (block
+      (use
+        value: (call
+          function: (field_access
+            record: (identifier)
+            field: (identifier))
+          arguments: (arguments
+            (argument
+              label: (identifier)
+              value: (identifier))
+            (argument
+              label: (identifier)
+              value: (constructor)))))
+      (use
+        (use_pattern
+          pattern: (identifier))
+        (use_pattern
+          pattern: (identifier)
+          type: (type
+            name: (type_identifier)))
+        value: (call
+          function: (identifier)
+          arguments: (arguments
+            (argument
+              value: (integer)))))
+      (identifier))))
+
+==================
+Assert, echo, todo and panic
+==================
+fn f() {
+  assert a == b as "should match"
+  echo x
+  x |> echo |> g
+  echo y as "label"
+  todo
+  todo as "later"
+  panic as msg
+}
+---
+
+(source_file
+  (function
+    name: (identifier)
+    parameters: (parameters)
+    body: (block
+      (assert
+        value: (binary_expression
+          left: (identifier)
+          right: (identifier))
+        message: (string
+          (string_content)))
+      (echo
+        value: (identifier))
+      (binary_expression
+        left: (binary_expression
+          left: (identifier)
+          right: (echo))
+        right: (identifier))
+      (echo
+        value: (identifier)
+        message: (string
+          (string_content)))
+      (todo)
+      (todo
+        message: (string
+          (string_content)))
+      (panic
+        message: (identifier)))))
+
+==================
+Operator precedence
+==================
+fn f() {
+  a || b && c == d
+  1 + 2 * 3 - 4 /. 5.0
+  "a" <> b |> c
+  -y
+  !x
+}
+---
+
+(source_file
+  (function
+    name: (identifier)
+    parameters: (parameters)
+    body: (block
+      (binary_expression
+        left: (identifier)
+        right: (binary_expression
+          left: (identifier)
+          right: (binary_expression
+            left: (identifier)
+            right: (identifier))))
+      (binary_expression
+        left: (binary_expression
+          left: (integer)
+          right: (binary_expression
+            left: (integer)
+            right: (integer)))
+        right: (binary_expression
+          left: (integer)
+          right: (float)))
+      (binary_expression
+        left: (string
+          (string_content))
+        right: (binary_expression
+          left: (identifier)
+          right: (binary_expression
+            left: (identifier)
+            right: (identifier))))
+      (unary_expression
+        operand: (identifier)))))
+
+==================
+Negative numbers
+==================
+fn f() {
+  a
+  -1
+  a -1
+  a-1
+  a - 1
+  -a
+}
+---
+
+(source_file
+  (function
+    name: (identifier)
+    parameters: (parameters)
+    body: (block
+      (identifier)
+      (integer)
+      (identifier)
+      (integer)
+      (binary_expression
+        left: (identifier)
+        right: (integer))
+      (binary_expression
+        left: (binary_expression
+          left: (identifier)
+          right: (integer))
+        right: (identifier)))))
+
+==================
+Calls and captures
+==================
+fn f() {
+  map(xs, fn(x) { x * 2 })
+  list.fold(over: xs, from: 0, with: _)
+  User(name:, age: 1)
+  f(a)(b)
+}
+---
+
+(source_file
+  (function
+    name: (identifier)
+    parameters: (parameters)
+    body: (block
+      (call
+        function: (identifier)
+        arguments: (arguments
+          (argument
+            value: (identifier))
+          (argument
+            value: (anonymous_function
+              parameters: (parameters
+                (parameter
+                  name: (identifier)))
+              body: (block
+                (binary_expression
+                  left: (identifier)
+                  right: (integer)))))))
+      (call
+        function: (field_access
+          record: (identifier)
+          field: (identifier))
+        arguments: (arguments
+          (argument
+            label: (identifier)
+            value: (identifier))
+          (argument
+            label: (identifier)
+            value: (integer))
+          (argument
+            label: (identifier)
+            value: (discard))))
+      (call
+        function: (constructor)
+        arguments: (arguments
+          (argument
+            label: (identifier))
+          (argument
+            label: (identifier)
+            value: (integer))))
+      (call
+        function: (call
+          function: (identifier)
+          arguments: (arguments
+            (argument
+              value: (identifier))))
+        arguments: (arguments
+          (argument
+            value: (identifier)))))))
+
+==================
+Record update
+==================
+fn f() {
+  User(..user, name: "Joe")
+  user.User(..u)
+}
+---
+
+(source_file
+  (function
+    name: (identifier)
+    parameters: (parameters)
+    body: (block
+      (record_update
+        constructor: (constructor)
+        spread: (identifier)
+        (argument
+          label: (identifier)
+          value: (string
+            (string_content))))
+      (record_update
+        constructor: (field_access
+          record: (identifier)
+          field: (constructor))
+        spread: (identifier)))))
+
+==================
+Field and tuple access
+==================
+fn f() {
+  user.name
+  pair.0
+  nested.0.1
+  option.Some(1)
+}
+---
+
+(source_file
+  (function
+    name: (identifier)
+    parameters: (parameters)
+    body: (block
+      (field_access
+        record: (identifier)
+        field: (identifier))
+      (tuple_access
+        tuple: (identifier)
+        index: (integer))
+      (tuple_access
+        tuple: (tuple_access
+          tuple: (identifier)
+          index: (integer))
+        index: (integer))
+      (call
+        function: (field_access
+          record: (identifier)
+          field: (constructor))
+        arguments: (arguments
+          (argument
+            value: (integer)))))))
+
+==================
+Lists, tuples and bit arrays
+==================
+fn f() {
+  [1, 2, ..rest]
+  [..rest]
+  #()
+  #(1, "two")
+  <<>>
+  <<1:8, x:size(16)-big, "a":utf8, -1:32, 0:-8>>
+}
+---
+
+(source_file
+  (function
+    name: (identifier)
+    parameters: (parameters)
+    body: (block
+      (list
+        (integer)
+        (integer)
+        spread: (identifier))
+      (list
+        spread: (identifier))
+      (tuple)
+      (tuple
+        (integer)
+        (string
+          (string_content)))
+      (bit_array)
+      (bit_array
+        (bit_array_segment
+          value: (integer)
+          options: (bit_array_options
+            (integer)))
+        (bit_array_segment
+          value: (identifier)
+          options: (bit_array_options
+            (bit_array_option
+              name: (identifier)
+              value: (integer))
+            (bit_array_option
+              name: (identifier))))
+        (bit_array_segment
+          value: (string
+            (string_content))
+          options: (bit_array_options
+            (bit_array_option
+              name: (identifier))))
+        (bit_array_segment
+          value: (integer)
+          options: (bit_array_options
+            (integer)))
+        (bit_array_segment
+          value: (integer)
+          options: (bit_array_options
+            (integer)))))))
+
+==================
+Anonymous functions
+==================
+fn f() {
+  fn(a, b: Int) -> Int { a + b }
+  fn() {}
+}
+---
+
+(source_file
+  (function
+    name: (identifier)
+    parameters: (parameters)
+    body: (block
+      (anonymous_function
+        parameters: (parameters
+          (parameter
+            name: (identifier))
+          (parameter
+            name: (identifier)
+            type: (type
+              name: (type_identifier))))
+        return_type: (type
+          name: (type_identifier))
+        body: (block
+          (binary_expression
+            left: (identifier)
+            right: (identifier))))
+      (anonymous_function
+        parameters: (parameters)
+        body: (block)))))
+
+==================
+Blocks
+==================
+fn f() {
+  let x = { 1 + 2 } * 3
+  x
+}
+---
+
+(source_file
+  (function
+    name: (identifier)
+    parameters: (parameters)
+    body: (block
+      (let
+        pattern: (identifier)
+        value: (binary_expression
+          left: (block
+            (binary_expression
+              left: (integer)
+              right: (integer)))
+          right: (integer)))
+      (identifier))))

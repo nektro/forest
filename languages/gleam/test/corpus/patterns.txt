@@ -1,0 +1,310 @@
+==================
+Case
+==================
+fn f() {
+  case x {
+    0 -> "zero"
+    -1 | 1 -> "one"
+    _ if x > 10 -> "big"
+    n -> int.to_string(n)
+  }
+}
+---
+
+(source_file
+  (function
+    name: (identifier)
+    parameters: (parameters)
+    body: (block
+      (case
+        subject: (identifier)
+        (case_clause
+          patterns: (case_patterns
+            (integer))
+          value: (string
+            (string_content)))
+        (case_clause
+          patterns: (case_patterns
+            (integer))
+          patterns: (case_patterns
+            (integer))
+          value: (string
+            (string_content)))
+        (case_clause
+          patterns: (case_patterns
+            (discard))
+          guard: (case_guard
+            (binary_expression
+              left: (identifier)
+              right: (integer)))
+          value: (string
+            (string_content)))
+        (case_clause
+          patterns: (case_patterns
+            (identifier))
+          value: (call
+            function: (field_access
+              record: (identifier)
+              field: (identifier))
+            arguments: (arguments
+              (argument
+                value: (identifier)))))))))
+
+==================
+Case with several subjects
+==================
+fn f() {
+  case a, b {
+    Ok(x), Error(_) | Error(_), Ok(x) -> x
+    _, _ -> 0
+  }
+}
+---
+
+(source_file
+  (function
+    name: (identifier)
+    parameters: (parameters)
+    body: (block
+      (case
+        subject: (identifier)
+        subject: (identifier)
+        (case_clause
+          patterns: (case_patterns
+            (record_pattern
+              name: (type_identifier)
+              arguments: (record_pattern_arguments
+                (record_pattern_argument
+                  value: (identifier))))
+            (record_pattern
+              name: (type_identifier)
+              arguments: (record_pattern_arguments
+                (record_pattern_argument
+                  value: (discard)))))
+          patterns: (case_patterns
+            (record_pattern
+              name: (type_identifier)
+              arguments: (record_pattern_arguments
+                (record_pattern_argument
+                  value: (discard))))
+            (record_pattern
+              name: (type_identifier)
+              arguments: (record_pattern_arguments
+                (record_pattern_argument
+                  value: (identifier)))))
+          value: (identifier))
+        (case_clause
+          patterns: (case_patterns
+            (discard)
+            (discard))
+          value: (integer))))))
+
+==================
+Record patterns
+==================
+fn f() {
+  case u {
+    User(name:, age: 1, ..) -> name
+    option.Some(value) -> value
+    None -> ""
+  }
+}
+---
+
+(source_file
+  (function
+    name: (identifier)
+    parameters: (parameters)
+    body: (block
+      (case
+        subject: (identifier)
+        (case_clause
+          patterns: (case_patterns
+            (record_pattern
+              name: (type_identifier)
+              arguments: (record_pattern_arguments
+                (record_pattern_argument
+                  label: (identifier))
+                (record_pattern_argument
+                  label: (identifier)
+                  value: (integer))
+                (spread))))
+          value: (identifier))
+        (case_clause
+          patterns: (case_patterns
+            (record_pattern
+              module: (identifier)
+              name: (type_identifier)
+              arguments: (record_pattern_arguments
+                (record_pattern_argument
+                  value: (identifier)))))
+          value: (identifier))
+        (case_clause
+          patterns: (case_patterns
+            (record_pattern
+              name: (type_identifier)))
+          value: (string))))))
+
+==================
+List and tuple patterns
+==================
+fn f() {
+  case xs {
+    [] -> 0
+    [x] -> x
+    [x, y, ..rest] -> x
+    [_, ..] -> 1
+    #(a, _b) -> a
+  }
+}
+---
+
+(source_file
+  (function
+    name: (identifier)
+    parameters: (parameters)
+    body: (block
+      (case
+        subject: (identifier)
+        (case_clause
+          patterns: (case_patterns
+            (list_pattern))
+          value: (integer))
+        (case_clause
+          patterns: (case_patterns
+            (list_pattern
+              (identifier)))
+          value: (identifier))
+        (case_clause
+          patterns: (case_patterns
+            (list_pattern
+              (identifier)
+              (identifier)
+              (list_pattern_tail
+                name: (identifier))))
+          value: (identifier))
+        (case_clause
+          patterns: (case_patterns
+            (list_pattern
+              (discard)
+              (list_pattern_tail)))
+          value: (integer))
+        (case_clause
+          patterns: (case_patterns
+            (tuple_pattern
+              (identifier)
+              (discard)))
+          value: (identifier))))))
+
+==================
+String prefix patterns
+==================
+fn f() {
+  case s {
+    "Hello, " <> name -> name
+    "x" as prefix <> _ -> prefix
+  }
+}
+---
+
+(source_file
+  (function
+    name: (identifier)
+    parameters: (parameters)
+    body: (block
+      (case
+        subject: (identifier)
+        (case_clause
+          patterns: (case_patterns
+            (string_prefix_pattern
+              prefix: (string
+                (string_content))
+              rest: (identifier)))
+          value: (identifier))
+        (case_clause
+          patterns: (case_patterns
+            (string_prefix_pattern
+              prefix: (string
+                (string_content))
+              alias: (identifier)
+              rest: (discard)))
+          value: (identifier))))))
+
+==================
+Alias patterns
+==================
+fn f() {
+  case x {
+    [_, ..] as list -> list
+    Ok(1) as y -> y
+  }
+}
+---
+
+(source_file
+  (function
+    name: (identifier)
+    parameters: (parameters)
+    body: (block
+      (case
+        subject: (identifier)
+        (case_clause
+          patterns: (case_patterns
+            (alias_pattern
+              pattern: (list_pattern
+                (discard)
+                (list_pattern_tail))
+              name: (identifier)))
+          value: (identifier))
+        (case_clause
+          patterns: (case_patterns
+            (alias_pattern
+              pattern: (record_pattern
+                name: (type_identifier)
+                arguments: (record_pattern_arguments
+                  (record_pattern_argument
+                    value: (integer))))
+              name: (identifier)))
+          value: (identifier))))))
+
+==================
+Bit array patterns
+==================
+fn f() {
+  let assert <<a:size(8), rest:bits>> = data
+  let assert <<len, payload:bytes-size(len)>> = data
+}
+---
+
+(source_file
+  (function
+    name: (identifier)
+    parameters: (parameters)
+    body: (block
+      (let_assert
+        pattern: (bit_array_pattern
+          (bit_array_pattern_segment
+            value: (identifier)
+            options: (bit_array_options
+              (bit_array_option
+                name: (identifier)
+                value: (integer))))
+          (bit_array_pattern_segment
+            value: (identifier)
+            options: (bit_array_options
+              (bit_array_option
+                name: (identifier)))))
+        value: (identifier))
+      (let_assert
+        pattern: (bit_array_pattern
+          (bit_array_pattern_segment
+            value: (identifier))
+          (bit_array_pattern_segment
+            value: (identifier)
+            options: (bit_array_options
+              (bit_array_option
+                name: (identifier))
+              (bit_array_option
+                name: (identifier)
+                value: (identifier)))))
+        value: (identifier)))))
