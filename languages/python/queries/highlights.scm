@@ -230,9 +230,6 @@
 
 (comment) @comment
 
-((comment) @keyword.directive
-  (#match? @keyword.directive "^\\s*#!"))
-
 (string) @string
 
 ; A string on its own as the first statement of a module, class or function.
