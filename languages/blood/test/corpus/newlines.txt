@@ -1,0 +1,288 @@
+==================
+Parentheses and brackets on the same line or a new one
+==================
+fn f() {
+    a(b)
+    a (b)
+    a
+    (b)
+    a[b]
+    a
+    [b]
+}
+
+---
+
+(source_file
+  (function
+    name: (identifier)
+    parameters: (parameters)
+    body: (block
+      (call_expression
+        function: (identifier)
+        arguments: (arguments
+          (argument
+            value: (identifier))))
+      (call_expression
+        function: (identifier)
+        arguments: (arguments
+          (argument
+            value: (identifier))))
+      (identifier)
+      (parenthesized_expression
+        (identifier))
+      (index_expression
+        value: (identifier)
+        index: (identifier))
+      (identifier)
+      (list
+        (identifier)))))
+
+==================
+A brace on a new line is a block
+==================
+fn f() {
+    a() { b }
+    a()
+    { b }
+    P { x }
+    P
+    { x }
+}
+
+---
+
+(source_file
+  (function
+    name: (identifier)
+    parameters: (parameters)
+    body: (block
+      (call_expression
+        function: (identifier)
+        arguments: (arguments)
+        trailing: (block
+          (identifier)))
+      (call_expression
+        function: (identifier)
+        arguments: (arguments))
+      (block
+        (identifier))
+      (struct_expression
+        type: (identifier)
+        fields: (field_initializers
+          (field_initializer
+            name: (identifier))))
+      (identifier)
+      (block
+        (identifier)))))
+
+==================
+A name after a dot goes on, a variant does not
+==================
+fn f() {
+    a
+    .b
+    .c()
+    a.B
+    a
+    .B
+}
+
+---
+
+(source_file
+  (function
+    name: (identifier)
+    parameters: (parameters)
+    body: (block
+      (call_expression
+        function: (member_expression
+          object: (member_expression
+            object: (identifier)
+            member: (identifier))
+          member: (identifier))
+        arguments: (arguments))
+      (member_expression
+        object: (identifier)
+        member: (identifier))
+      (identifier)
+      (implicit_variant
+        name: (identifier)))))
+
+==================
+Minus
+==================
+fn f() {
+    a - b
+    a -b
+    a-b
+    a
+    - b
+    a
+    -b
+    [-1, a -1]
+    -1.abs()
+}
+
+---
+
+(source_file
+  (function
+    name: (identifier)
+    parameters: (parameters)
+    body: (block
+      (binary_expression
+        left: (identifier)
+        right: (identifier))
+      (binary_expression
+        left: (identifier)
+        right: (identifier))
+      (binary_expression
+        left: (identifier)
+        right: (identifier))
+      (binary_expression
+        left: (identifier)
+        right: (identifier))
+      (identifier)
+      (unary_expression
+        operand: (identifier))
+      (list
+        (unary_expression
+          operand: (number))
+        (binary_expression
+          left: (identifier)
+          right: (number)))
+      (call_expression
+        function: (member_expression
+          object: (unary_expression
+            operand: (number))
+          member: (identifier))
+        arguments: (arguments)))))
+
+==================
+Operators on a new line
+==================
+fn f() {
+    a
+    + b
+    || c
+    && d
+}
+
+---
+
+(source_file
+  (function
+    name: (identifier)
+    parameters: (parameters)
+    body: (block
+      (binary_expression
+        left: (binary_expression
+          left: (identifier)
+          right: (identifier))
+        right: (binary_expression
+          left: (identifier)
+          right: (identifier))))))
+
+==================
+The value of return and break is on the same line
+==================
+fn f() {
+    return
+    a
+    return -a + 1
+    return(a)
+    match a {
+        b => return
+        c => break
+        d => return e
+    }
+    if a { return }
+}
+
+---
+
+(source_file
+  (function
+    name: (identifier)
+    parameters: (parameters)
+    body: (block
+      (return_expression)
+      (identifier)
+      (return_expression
+        value: (binary_expression
+          left: (unary_expression
+            operand: (identifier))
+          right: (number)))
+      (return_expression
+        value: (parenthesized_expression
+          (identifier)))
+      (match_expression
+        value: (identifier)
+        body: (match_body
+          (match_arm
+            pattern: (identifier)
+            value: (return_expression))
+          (match_arm
+            pattern: (identifier)
+            value: (break_expression))
+          (match_arm
+            pattern: (identifier)
+            value: (return_expression
+              value: (identifier)))))
+      (if_expression
+        condition: (identifier)
+        consequence: (block
+          (return_expression))))))
+
+==================
+Comments between lines
+==================
+fn f() {
+    a // one
+    // two
+    .b
+    a // three
+    (b)
+}
+
+---
+
+(source_file
+  (function
+    name: (identifier)
+    parameters: (parameters)
+    body: (block
+      (member_expression
+        object: (identifier)
+        (comment)
+        (comment)
+        member: (identifier))
+      (identifier)
+      (comment)
+      (parenthesized_expression
+        (identifier)))))
+
+==================
+Tabs and semicolons
+==================
+fn f() {
+    a;	b(	c	);
+    (d);
+}
+
+---
+
+(source_file
+  (function
+    name: (identifier)
+    parameters: (parameters)
+    body: (block
+      (identifier)
+      (call_expression
+        function: (identifier)
+        arguments: (arguments
+          (argument
+            value: (identifier))))
+      (parenthesized_expression
+        (identifier)))))

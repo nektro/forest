@@ -1,0 +1,117 @@
+/// Documentation.
+// <- comment.documentation
+namespace shop.cart
+// <- keyword.import
+//        ^ module
+//             ^ module
+
+@derive(Copy)
+// <- attribute
+//^ attribute
+//      ^ type
+pub struct Line {
+// <- keyword.modifier
+//  ^ keyword.type
+//         ^ type.definition
+    count: u64 = 1
+//  ^ property
+//         ^ type.builtin
+//             ^ operator
+//               ^ number
+}
+
+const MAX_LINES: std.Vec<Self> = [1]
+// <- keyword.modifier
+//    ^ constant
+//               ^ module
+//                   ^ type
+//                      ^ punctuation.bracket
+//                       ^ type.builtin
+//                           ^ punctuation.bracket
+
+pub fn Line.total<T: Copy>(mut line: Line) -> view T needs { std.sys.Clock } fails { Bad } {
+//  ^ keyword.function
+//     ^ type
+//          ^ function
+//                ^ type
+//                   ^ type
+//                         ^ keyword
+//                             ^ variable.parameter
+//                                         ^ operator
+//                                            ^ keyword
+//                                                   ^ keyword
+//                                                               ^ module
+//                                                                   ^ type
+//                                                                           ^ keyword
+    let assert .Some(x) = line.count.max(3) ?? 2
+//  ^ keyword
+//      ^ keyword.exception
+//              ^ constructor
+//                   ^ variable
+//                             ^ property
+//                                   ^ function.method.call
+//                                          ^ operator
+    let s = "a\n$x ${x + 1}"
+//          ^ string
+//            ^ string.escape
+//              ^ punctuation.special
+//               ^ variable
+//                 ^ punctuation.special
+//                     ^ operator
+//                        ^ punctuation.special
+    if x < MAX_LINES { return f<u8>(x, limit: true) }
+//  ^ keyword.conditional
+//       ^ operator
+//         ^ constant
+//                     ^ keyword.return
+//                            ^ function.call
+//                             ^ punctuation.bracket
+//                                     ^ label
+//                                            ^ boolean
+    xs.each { item => Line { count: item } }
+//     ^ function.method.call
+//            ^ variable.parameter
+//                 ^ operator
+//                    ^ constructor
+//                           ^ property
+    match x {
+//  ^ keyword.conditional
+        Option.None => fail .Empty
+//      ^ type
+//             ^ constructor
+//                     ^ keyword.exception
+//                           ^ constructor
+        Shape.Rect { width, height: h, .. } => Option.Some(h)
+//      ^ type
+//            ^ constructor
+//                   ^ variable
+//                          ^ property
+//                                  ^ variable
+//                                     ^ operator
+//                                             ^ type
+//                                                    ^ constructor
+        _ => Self.new(self)
+//      ^ variable
+//           ^ type.builtin
+//                ^ function.method.call
+//                    ^ variable.builtin
+    }
+    for i in 0..9 { continue }
+//  ^ keyword.repeat
+//        ^ keyword.repeat
+//            ^ operator
+//                  ^ keyword.repeat
+}
+
+test "name" { race { a() } }
+// <- keyword
+//   ^ string
+//            ^ keyword.coroutine
+
+linear enum E { A }
+// <- keyword.modifier
+//     ^ keyword.type
+
+let c = 'a'
+// <- keyword
+//      ^ character

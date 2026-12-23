@@ -1,0 +1,163 @@
+==================
+Numbers
+==================
+fn f() {
+    1_000
+    0xFFu8
+    0b1010
+    1.5e-3f32
+    1.to_f64()
+    1..2
+}
+
+---
+
+(source_file
+  (function
+    name: (identifier)
+    parameters: (parameters)
+    body: (block
+      (number)
+      (number)
+      (number)
+      (number)
+      (call_expression
+        function: (member_expression
+          object: (number)
+          member: (identifier))
+        arguments: (arguments))
+      (range_expression
+        start: (number)
+        end: (number)))))
+
+==================
+Strings
+==================
+fn f() {
+    "a\n\x41\u{1F600}$$"
+    "$a.b ${f("c${d}")} $1 $"
+    "// no comment   "
+    r"\n"
+    r#"a "b" c"#
+    b"ab\0"
+    c"ab"
+    'a'
+    '\''
+    ' '
+    sql"select $id"
+}
+
+---
+
+(source_file
+  (function
+    name: (identifier)
+    parameters: (parameters)
+    body: (block
+      (string
+        (string_content)
+        (escape_sequence)
+        (escape_sequence)
+        (escape_sequence)
+        (escape_sequence))
+      (string
+        (interpolation
+          (identifier))
+        (string_content)
+        (interpolation
+          (call_expression
+            function: (identifier)
+            arguments: (arguments
+              (argument
+                value: (string
+                  (string_content)
+                  (interpolation
+                    (identifier)))))))
+        (string_content)
+        (string_content)
+        (string_content)
+        (string_content))
+      (string
+        (string_content))
+      (raw_string)
+      (raw_string)
+      (byte_string
+        (string_content)
+        (escape_sequence))
+      (c_string
+        (string_content))
+      (character)
+      (character
+        (escape_sequence))
+      (character)
+      (tagged_string
+        tag: (identifier)
+        string: (string
+          (string_content)
+          (interpolation
+            (identifier)))))))
+
+==================
+Block strings
+==================
+fn f() {
+    """
+    a "quoted" $b
+    ""
+    """
+}
+
+---
+
+(source_file
+  (function
+    name: (identifier)
+    parameters: (parameters)
+    body: (block
+      (string
+        (string_content)
+        (string_content)
+        (string_content)
+        (string_content)
+        (string_content)
+        (interpolation
+          (identifier))
+        (string_content)
+        (string_content)
+        (string_content)))))
+
+==================
+Booleans
+==================
+fn f() {
+    true
+    false
+}
+
+---
+
+(source_file
+  (function
+    name: (identifier)
+    parameters: (parameters)
+    body: (block
+      (boolean)
+      (boolean))))
+
+==================
+Raw strings with many hashes
+==================
+fn f() {
+    r######"a "##### b"######
+    r################"a"################
+}
+
+---
+
+(source_file
+  (function
+    name: (identifier)
+    parameters: (parameters)
+    body: (block
+      (raw_string)
+      (raw_string))))

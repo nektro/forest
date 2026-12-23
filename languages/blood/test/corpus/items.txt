@@ -1,0 +1,580 @@
+==================
+Namespace and functions
+==================
+namespace a.b
+
+pub fn f(x: u64, mut y: T, move _z: U = 1) -> bool { }
+fn T.g<A, B: Copy + ?Discard = u8>(t: T) -> view A from t needs { S, a.R } fails { E } { }
+priv fn h(x: u8) -> u8 requires x > 0 ensures { r => r > x } { x }
+@extern(c: "abs") fn abs(x: i32) -> i32 = "abs"
+fn i() -> str from { a, b } fails E;
+
+---
+
+(source_file
+  (namespace
+    name: (scoped_identifier
+      path: (identifier)
+      name: (identifier)))
+  (function
+    (visibility)
+    name: (identifier)
+    parameters: (parameters
+      (parameter
+        name: (identifier)
+        type: (type
+          name: (identifier)))
+      (parameter
+        name: (identifier)
+        type: (type
+          name: (identifier)))
+      (parameter
+        name: (identifier)
+        type: (type
+          name: (identifier))
+        default: (number)))
+    return_type: (type
+      name: (identifier))
+    body: (block))
+  (function
+    name: (scoped_identifier
+      path: (identifier)
+      name: (identifier))
+    type_parameters: (type_parameters
+      (type_parameter
+        name: (identifier))
+      (type_parameter
+        name: (identifier)
+        bound: (type
+          name: (identifier))
+        bound: (relaxed_bound
+          (type
+            name: (identifier)))
+        default: (type
+          name: (identifier))))
+    parameters: (parameters
+      (parameter
+        name: (identifier)
+        type: (type
+          name: (identifier))))
+    return_type: (view_type
+      (type
+        name: (identifier)))
+    (from_clause
+      (identifier))
+    (needs_clause
+      (type
+        name: (identifier))
+      (type
+        name: (scoped_identifier
+          path: (identifier)
+          name: (identifier))))
+    (fails_clause
+      (type
+        name: (identifier)))
+    body: (block))
+  (function
+    (visibility)
+    name: (identifier)
+    parameters: (parameters
+      (parameter
+        name: (identifier)
+        type: (type
+          name: (identifier))))
+    return_type: (type
+      name: (identifier))
+    (requires_clause
+      condition: (binary_expression
+        left: (identifier)
+        right: (number)))
+    (ensures_clause
+      condition: (block_closure
+        parameters: (closure_parameters
+          (closure_parameter
+            name: (identifier)))
+        (binary_expression
+          left: (identifier)
+          right: (identifier))))
+    body: (block
+      (identifier)))
+  (function
+    (attribute
+      name: (identifier)
+      arguments: (attribute_arguments
+        (argument
+          label: (identifier)
+          value: (string
+            (string_content)))))
+    name: (identifier)
+    parameters: (parameters
+      (parameter
+        name: (identifier)
+        type: (type
+          name: (identifier))))
+    return_type: (type
+      name: (identifier))
+    value: (string
+      (string_content)))
+  (function
+    name: (identifier)
+    parameters: (parameters)
+    return_type: (type
+      name: (identifier))
+    (from_clause
+      (identifier)
+      (identifier))
+    (fails_clause
+      (type
+        name: (identifier)))))
+
+==================
+Structs and enums
+==================
+/// A line.
+@derive(Copy, std.Eq)
+pub struct Line<T> {
+    a: u64
+    priv b: Vec<T> = [], c: u8,
+}
+linear enum E { A, B(u8, u8), C { at: u64 }
+    D }
+
+---
+
+(source_file
+  (doc_comment)
+  (struct
+    (attribute
+      name: (identifier)
+      arguments: (attribute_arguments
+        (argument
+          value: (identifier))
+        (argument
+          value: (member_expression
+            object: (identifier)
+            member: (identifier)))))
+    (visibility)
+    name: (identifier)
+    type_parameters: (type_parameters
+      (type_parameter
+        name: (identifier)))
+    fields: (fields
+      (field
+        name: (identifier)
+        type: (type
+          name: (identifier)))
+      (field
+        (visibility)
+        name: (identifier)
+        type: (type
+          name: (identifier)
+          type_arguments: (type_arguments
+            (type
+              name: (identifier))))
+        default: (list))
+      (field
+        name: (identifier)
+        type: (type
+          name: (identifier)))))
+  (enum
+    name: (identifier)
+    variants: (variants
+      (variant
+        name: (identifier))
+      (variant
+        name: (identifier)
+        fields: (tuple_fields
+          (type
+            name: (identifier))
+          (type
+            name: (identifier))))
+      (variant
+        name: (identifier)
+        fields: (fields
+          (field
+            name: (identifier)
+            type: (type
+              name: (identifier)))))
+      (variant
+        name: (identifier)))))
+
+==================
+Constants and type aliases
+==================
+const N: u64 = 1
+type Percent = u64 where self <= 100
+pub type F = Vec<u8>
+
+---
+
+(source_file
+  (constant
+    name: (identifier)
+    type: (type
+      name: (identifier))
+    value: (number))
+  (type_alias
+    name: (identifier)
+    type: (type
+      name: (identifier))
+    condition: (binary_expression
+      left: (self)
+      right: (number)))
+  (type_alias
+    (visibility)
+    name: (identifier)
+    type: (type
+      name: (identifier)
+      type_arguments: (type_arguments
+        (type
+          name: (identifier))))))
+
+==================
+Traits and implementations
+==================
+trait Shape { fn area(s: Self) -> f64; }
+impl Shape for Rect { fn area(s: Rect) -> f64 { s.w } fn b() {} }
+impl<T: Copy> Shape for Vec<T>;
+
+---
+
+(source_file
+  (trait
+    name: (identifier)
+    body: (members
+      (function
+        name: (identifier)
+        parameters: (parameters
+          (parameter
+            name: (identifier)
+            type: (self_type)))
+        return_type: (type
+          name: (identifier)))))
+  (impl
+    trait: (type
+      name: (identifier))
+    type: (type
+      name: (identifier))
+    body: (members
+      (function
+        name: (identifier)
+        parameters: (parameters
+          (parameter
+            name: (identifier)
+            type: (type
+              name: (identifier))))
+        return_type: (type
+          name: (identifier))
+        body: (block
+          (member_expression
+            object: (identifier)
+            member: (identifier))))
+      (function
+        name: (identifier)
+        parameters: (parameters)
+        body: (block))))
+  (impl
+    type_parameters: (type_parameters
+      (type_parameter
+        name: (identifier)
+        bound: (type
+          name: (identifier))))
+    trait: (type
+      name: (identifier))
+    type: (type
+      name: (identifier)
+      type_arguments: (type_arguments
+        (type
+          name: (identifier))))))
+
+==================
+Services, layers and bundles
+==================
+pub service Greeter default Greeter.Plain {
+    fn greet(name: str) -> str;
+}
+layer Greeter.Plain: Greeter { fn greet(name: str) -> str { "hi $name" } }
+layer Greeter.Log(n: u64): Greeter needs { Greeter } fails { E } {
+    let a = open()?
+    defer close(a)
+    fn greet(name: str) -> str { name }
+    ..
+}
+bundle Quiet = { std.sys.Clock.Fixed, Greeter.Plain }
+
+---
+
+(source_file
+  (service
+    (visibility)
+    name: (identifier)
+    default: (type
+      name: (scoped_identifier
+        path: (identifier)
+        name: (identifier)))
+    body: (members
+      (function
+        name: (identifier)
+        parameters: (parameters
+          (parameter
+            name: (identifier)
+            type: (type
+              name: (identifier))))
+        return_type: (type
+          name: (identifier)))))
+  (layer
+    name: (scoped_identifier
+      path: (identifier)
+      name: (identifier))
+    service: (type
+      name: (identifier))
+    body: (layer_body
+      (function
+        name: (identifier)
+        parameters: (parameters
+          (parameter
+            name: (identifier)
+            type: (type
+              name: (identifier))))
+        return_type: (type
+          name: (identifier))
+        body: (block
+          (string
+            (string_content)
+            (interpolation
+              (identifier)))))))
+  (layer
+    name: (scoped_identifier
+      path: (identifier)
+      name: (identifier))
+    parameters: (parameters
+      (parameter
+        name: (identifier)
+        type: (type
+          name: (identifier))))
+    service: (type
+      name: (identifier))
+    (needs_clause
+      (type
+        name: (identifier)))
+    (fails_clause
+      (type
+        name: (identifier)))
+    body: (layer_body
+      (let_statement
+        pattern: (identifier)
+        value: (propagate_expression
+          (call_expression
+            function: (identifier)
+            arguments: (arguments))))
+      (defer_statement
+        action: (call_expression
+          function: (identifier)
+          arguments: (arguments
+            (argument
+              value: (identifier)))))
+      (function
+        name: (identifier)
+        parameters: (parameters
+          (parameter
+            name: (identifier)
+            type: (type
+              name: (identifier))))
+        return_type: (type
+          name: (identifier))
+        body: (block
+          (identifier)))
+      (forward)))
+  (bundle
+    name: (identifier)
+    layer: (type
+      name: (scoped_identifier
+        path: (scoped_identifier
+          path: (scoped_identifier
+            path: (identifier)
+            name: (identifier))
+          name: (identifier))
+        name: (identifier)))
+    layer: (type
+      name: (scoped_identifier
+        path: (identifier)
+        name: (identifier)))))
+
+==================
+Tests and properties
+==================
+test "a $ sign \" and a quote" { assert true }
+prop "sums"(a: u64, b: u64) where a < b { assert a + b == b + a }
+
+---
+
+(source_file
+  (test
+    name: (string
+      (string_content)
+      (escape_sequence)
+      (string_content))
+    body: (block
+      (assert_expression
+        condition: (boolean))))
+  (test
+    name: (string
+      (string_content))
+    parameters: (parameters
+      (parameter
+        name: (identifier)
+        type: (type
+          name: (identifier)))
+      (parameter
+        name: (identifier)
+        type: (type
+          name: (identifier))))
+    condition: (binary_expression
+      left: (identifier)
+      right: (identifier))
+    body: (block
+      (assert_expression
+        condition: (binary_expression
+          left: (binary_expression
+            left: (identifier)
+            right: (identifier))
+          right: (binary_expression
+            left: (identifier)
+            right: (identifier)))))))
+
+==================
+A package manifest
+==================
+Package {
+    name: "x"
+    deps: [Dep { name: "http", caps: [.Fs, .Net] }]
+}
+
+---
+
+(source_file
+  (struct_expression
+    type: (identifier)
+    fields: (field_initializers
+      (field_initializer
+        name: (identifier)
+        value: (string
+          (string_content)))
+      (field_initializer
+        name: (identifier)
+        value: (list
+          (struct_expression
+            type: (identifier)
+            fields: (field_initializers
+              (field_initializer
+                name: (identifier)
+                value: (string
+                  (string_content)))
+              (field_initializer
+                name: (identifier)
+                value: (list
+                  (implicit_variant
+                    name: (identifier))
+                  (implicit_variant
+                    name: (identifier)))))))))))
+
+==================
+Shebang and pins
+==================
+#!/usr/bin/env blood
+@#0a1f fn main() {}
+
+---
+
+(source_file
+  (shebang)
+  (function
+    (pin)
+    name: (identifier)
+    parameters: (parameters)
+    body: (block)))
+
+==================
+Statements at the top level
+==================
+let x: u64 = 1
+x += f(x) { a => a }
+defer close(move x)
+if x > 1 { x }
+type.in
+linear struct S { a: u8 }
+shareable service T { fn f() }
+prop "p"(a: u64) where a < b { a }
+layer L: T { }
+test "t" { }
+
+---
+
+(source_file
+  (let_statement
+    pattern: (identifier)
+    type: (type
+      name: (identifier))
+    value: (number))
+  (assignment
+    left: (identifier)
+    right: (call_expression
+      function: (identifier)
+      arguments: (arguments
+        (argument
+          value: (identifier)))
+      trailing: (block_closure
+        parameters: (closure_parameters
+          (closure_parameter
+            name: (identifier)))
+        (identifier))))
+  (defer_statement
+    action: (call_expression
+      function: (identifier)
+      arguments: (arguments
+        (argument
+          value: (identifier)))))
+  (if_expression
+    condition: (binary_expression
+      left: (identifier)
+      right: (number))
+    consequence: (block
+      (identifier)))
+  (member_expression
+    object: (identifier)
+    member: (identifier))
+  (struct
+    name: (identifier)
+    fields: (fields
+      (field
+        name: (identifier)
+        type: (type
+          name: (identifier)))))
+  (service
+    name: (identifier)
+    body: (members
+      (function
+        name: (identifier)
+        parameters: (parameters))))
+  (test
+    name: (string
+      (string_content))
+    parameters: (parameters
+      (parameter
+        name: (identifier)
+        type: (type
+          name: (identifier))))
+    condition: (binary_expression
+      left: (identifier)
+      right: (identifier))
+    body: (block
+      (identifier)))
+  (layer
+    name: (identifier)
+    service: (type
+      name: (identifier))
+    body: (layer_body))
+  (test
+    name: (string
+      (string_content))
+    body: (block)))

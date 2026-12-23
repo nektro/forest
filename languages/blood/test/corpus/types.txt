@@ -1,0 +1,152 @@
+==================
+Types
+==================
+struct S {
+    a: std.Vec<Map<str, Vec<u8>>>
+    b: [u8]
+    c: [u8; 4]
+    d: (u8, T)
+    e: ()
+    f: view T
+    g: dyn Shape
+    h: Self
+    i: simd<f32, 4>
+}
+
+---
+
+(source_file
+  (struct
+    name: (identifier)
+    fields: (fields
+      (field
+        name: (identifier)
+        type: (type
+          name: (scoped_identifier
+            path: (identifier)
+            name: (identifier))
+          type_arguments: (type_arguments
+            (type
+              name: (identifier)
+              type_arguments: (type_arguments
+                (type
+                  name: (identifier))
+                (type
+                  name: (identifier)
+                  type_arguments: (type_arguments
+                    (type
+                      name: (identifier)))))))))
+      (field
+        name: (identifier)
+        type: (slice_type
+          element: (type
+            name: (identifier))))
+      (field
+        name: (identifier)
+        type: (array_type
+          element: (type
+            name: (identifier))
+          length: (number)))
+      (field
+        name: (identifier)
+        type: (tuple_type
+          (type
+            name: (identifier))
+          (type
+            name: (identifier))))
+      (field
+        name: (identifier)
+        type: (tuple_type))
+      (field
+        name: (identifier)
+        type: (view_type
+          (type
+            name: (identifier))))
+      (field
+        name: (identifier)
+        type: (dyn_type
+          (type
+            name: (identifier))))
+      (field
+        name: (identifier)
+        type: (self_type))
+      (field
+        name: (identifier)
+        type: (type
+          name: (identifier)
+          type_arguments: (type_arguments
+            (type
+              name: (identifier))
+            (number)))))))
+
+==================
+Closure and function types
+==================
+fn f(
+    a: A -> B -> C,
+    b: (A, mut B) -> C fails E,
+    c: |A| -> B,
+    d: || -> (),
+    e: fn(u8) -> u8,
+    f: view A -> B,
+) {}
+
+---
+
+(source_file
+  (function
+    name: (identifier)
+    parameters: (parameters
+      (parameter
+        name: (identifier)
+        type: (closure_type
+          parameters: (type
+            name: (identifier))
+          return_type: (closure_type
+            parameters: (type
+              name: (identifier))
+            return_type: (type
+              name: (identifier)))))
+      (parameter
+        name: (identifier)
+        type: (closure_type
+          parameters: (type_inputs
+            (type
+              name: (identifier))
+            (type
+              name: (identifier)))
+          return_type: (type
+            name: (identifier))
+          (fails_clause
+            (type
+              name: (identifier)))))
+      (parameter
+        name: (identifier)
+        type: (closure_type
+          parameters: (type_inputs
+            (type
+              name: (identifier)))
+          return_type: (type
+            name: (identifier))))
+      (parameter
+        name: (identifier)
+        type: (closure_type
+          parameters: (type_inputs)
+          return_type: (tuple_type)))
+      (parameter
+        name: (identifier)
+        type: (function_type
+          parameters: (type_inputs
+            (type
+              name: (identifier)))
+          return_type: (type
+            name: (identifier))))
+      (parameter
+        name: (identifier)
+        type: (closure_type
+          parameters: (view_type
+            (type
+              name: (identifier)))
+          return_type: (type
+            name: (identifier)))))
+    body: (block)))

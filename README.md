@@ -13,6 +13,7 @@ The demo is at https://nektro.github.io/forest/.
 | --- | --- | --- |
 | Bash | [languages/bash](languages/bash) | none |
 | Batch (Windows cmd.exe) | [languages/batch](languages/batch) | none |
+| Blood | [languages/blood](languages/blood) | none |
 | C (C23, with GNU and MSVC extensions) | [languages/c](languages/c) | none |
 | CMake | [languages/cmake](languages/cmake) | none |
 | CSS | [languages/css](languages/css) | none |

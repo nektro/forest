@@ -1,0 +1,838 @@
+==================
+Precedence
+==================
+fn f() {
+    a || b && c == d < e | f ^ g & h << i + j * -k
+    a is .B && c
+    a ?? b ?? c
+    x = y += 1
+    a.b?.c
+    !a.b
+}
+
+---
+
+(source_file
+  (function
+    name: (identifier)
+    parameters: (parameters)
+    body: (block
+      (binary_expression
+        left: (identifier)
+        right: (binary_expression
+          left: (identifier)
+          right: (binary_expression
+            left: (identifier)
+            right: (binary_expression
+              left: (identifier)
+              right: (binary_expression
+                left: (identifier)
+                right: (binary_expression
+                  left: (identifier)
+                  right: (binary_expression
+                    left: (identifier)
+                    right: (binary_expression
+                      left: (identifier)
+                      right: (binary_expression
+                        left: (identifier)
+                        right: (binary_expression
+                          left: (identifier)
+                          right: (unary_expression
+                            operand: (identifier))))))))))))
+      (binary_expression
+        left: (is_expression
+          value: (identifier)
+          pattern: (implicit_variant
+            name: (identifier)))
+        right: (identifier))
+      (coalesce_expression
+        left: (identifier)
+        right: (coalesce_expression
+          left: (identifier)
+          right: (identifier)))
+      (assignment
+        left: (identifier)
+        right: (assignment
+          left: (identifier)
+          right: (number)))
+      (member_expression
+        object: (propagate_expression
+          (member_expression
+            object: (identifier)
+            member: (identifier)))
+        member: (identifier))
+      (unary_expression
+        operand: (member_expression
+          object: (identifier)
+          member: (identifier))))))
+
+==================
+Calls
+==================
+fn f() {
+    f(x, mut y, move z, name: 1)
+    f<u8>(x)
+    a.f<Vec<Vec<u8>>>(x)
+    Vec<u8>.new()
+    a.0.1
+    f(x)?.g()
+}
+
+---
+
+(source_file
+  (function
+    name: (identifier)
+    parameters: (parameters)
+    body: (block
+      (call_expression
+        function: (identifier)
+        arguments: (arguments
+          (argument
+            value: (identifier))
+          (argument
+            value: (identifier))
+          (argument
+            value: (identifier))
+          (argument
+            label: (identifier)
+            value: (number))))
+      (call_expression
+        function: (generic_expression
+          value: (identifier)
+          type_arguments: (type_arguments
+            (type
+              name: (identifier))))
+        arguments: (arguments
+          (argument
+            value: (identifier))))
+      (call_expression
+        function: (generic_expression
+          value: (member_expression
+            object: (identifier)
+            member: (identifier))
+          type_arguments: (type_arguments
+            (type
+              name: (identifier)
+              type_arguments: (type_arguments
+                (type
+                  name: (identifier)
+                  type_arguments: (type_arguments
+                    (type
+                      name: (identifier))))))))
+        arguments: (arguments
+          (argument
+            value: (identifier))))
+      (call_expression
+        function: (member_expression
+          object: (generic_expression
+            value: (identifier)
+            type_arguments: (type_arguments
+              (type
+                name: (identifier))))
+          member: (identifier))
+        arguments: (arguments))
+      (member_expression
+        object: (member_expression
+          object: (identifier)
+          member: (number))
+        member: (number))
+      (call_expression
+        function: (member_expression
+          object: (propagate_expression
+            (call_expression
+              function: (identifier)
+              arguments: (arguments
+                (argument
+                  value: (identifier)))))
+          member: (identifier))
+        arguments: (arguments)))))
+
+==================
+Less-than is not type arguments
+==================
+fn f() {
+    f(a < b, c > d)
+    a < b || c > d
+    assert a < b
+    assert c > d
+    if a < b && c >= d { }
+}
+
+---
+
+(source_file
+  (function
+    name: (identifier)
+    parameters: (parameters)
+    body: (block
+      (call_expression
+        function: (identifier)
+        arguments: (arguments
+          (argument
+            value: (binary_expression
+              left: (identifier)
+              right: (identifier)))
+          (argument
+            value: (binary_expression
+              left: (identifier)
+              right: (identifier)))))
+      (binary_expression
+        left: (binary_expression
+          left: (identifier)
+          right: (identifier))
+        right: (binary_expression
+          left: (identifier)
+          right: (identifier)))
+      (assert_expression
+        condition: (binary_expression
+          left: (identifier)
+          right: (identifier)))
+      (assert_expression
+        condition: (binary_expression
+          left: (identifier)
+          right: (identifier)))
+      (if_expression
+        condition: (binary_expression
+          left: (binary_expression
+            left: (identifier)
+            right: (identifier))
+          right: (binary_expression
+            left: (identifier)
+            right: (identifier)))
+        consequence: (block)))))
+
+==================
+Trailing blocks and closures
+==================
+fn f() {
+    f(a) { b }
+    f { x => x + 1 }
+    f(a) { x, mut y: u8 => x }
+    f { => a }
+    f({ (x: u8) -> u8 => x })
+    f(|x, y| x, || 1)
+    f(a) |x: u8| x
+    f(a) | x
+}
+
+---
+
+(source_file
+  (function
+    name: (identifier)
+    parameters: (parameters)
+    body: (block
+      (call_expression
+        function: (identifier)
+        arguments: (arguments
+          (argument
+            value: (identifier)))
+        trailing: (block
+          (identifier)))
+      (call_expression
+        function: (identifier)
+        trailing: (block_closure
+          parameters: (closure_parameters
+            (closure_parameter
+              name: (identifier)))
+          (binary_expression
+            left: (identifier)
+            right: (number))))
+      (call_expression
+        function: (identifier)
+        arguments: (arguments
+          (argument
+            value: (identifier)))
+        trailing: (block_closure
+          parameters: (closure_parameters
+            (closure_parameter
+              name: (identifier))
+            (closure_parameter
+              name: (identifier)
+              type: (type
+                name: (identifier))))
+          (identifier)))
+      (call_expression
+        function: (identifier)
+        trailing: (block_closure
+          (identifier)))
+      (call_expression
+        function: (identifier)
+        arguments: (arguments
+          (argument
+            value: (block_closure
+              parameters: (closure_parameters
+                (closure_parameter
+                  name: (identifier)
+                  type: (type
+                    name: (identifier))))
+              return_type: (type
+                name: (identifier))
+              (identifier)))))
+      (call_expression
+        function: (identifier)
+        arguments: (arguments
+          (argument
+            value: (closure
+              parameters: (closure_parameters
+                (closure_parameter
+                  name: (identifier))
+                (closure_parameter
+                  name: (identifier)))
+              body: (identifier)))
+          (argument
+            value: (closure
+              parameters: (closure_parameters)
+              body: (number)))))
+      (call_expression
+        function: (identifier)
+        arguments: (arguments
+          (argument
+            value: (identifier)))
+        trailing: (closure
+          parameters: (closure_parameters
+            (closure_parameter
+              name: (identifier)
+              type: (type
+                name: (identifier))))
+          body: (identifier)))
+      (binary_expression
+        left: (call_expression
+          function: (identifier)
+          arguments: (arguments
+            (argument
+              value: (identifier))))
+        right: (identifier)))))
+
+==================
+Constructing values
+==================
+fn f() {
+    P { x: 1, y, ..old }
+    a.P { x: 1 }
+    .V { x }
+    .{ x: 1 }
+    V<u8> { }
+    .Some(x)
+    (a, b)
+    (a)
+    ()
+    [1, 2]
+    [0; 8]
+    [x * 2 for x in xs if x > 1]
+}
+
+---
+
+(source_file
+  (function
+    name: (identifier)
+    parameters: (parameters)
+    body: (block
+      (struct_expression
+        type: (identifier)
+        fields: (field_initializers
+          (field_initializer
+            name: (identifier)
+            value: (number))
+          (field_initializer
+            name: (identifier))
+          (base
+            (identifier))))
+      (struct_expression
+        type: (member_expression
+          object: (identifier)
+          member: (identifier))
+        fields: (field_initializers
+          (field_initializer
+            name: (identifier)
+            value: (number))))
+      (struct_expression
+        type: (implicit_variant
+          name: (identifier))
+        fields: (field_initializers
+          (field_initializer
+            name: (identifier))))
+      (struct_expression
+        type: (inferred_type)
+        fields: (field_initializers
+          (field_initializer
+            name: (identifier)
+            value: (number))))
+      (struct_expression
+        type: (generic_expression
+          value: (identifier)
+          type_arguments: (type_arguments
+            (type
+              name: (identifier))))
+        fields: (field_initializers))
+      (call_expression
+        function: (implicit_variant
+          name: (identifier))
+        arguments: (arguments
+          (argument
+            value: (identifier))))
+      (tuple_expression
+        (identifier)
+        (identifier))
+      (parenthesized_expression
+        (identifier))
+      (unit)
+      (list
+        (number)
+        (number))
+      (repeat_list
+        value: (number)
+        length: (number))
+      (comprehension
+        value: (binary_expression
+          left: (identifier)
+          right: (number))
+        pattern: (identifier)
+        iterable: (identifier)
+        condition: (binary_expression
+          left: (identifier)
+          right: (number))))))
+
+==================
+Conditions do not take the body
+==================
+fn f() {
+    if a { b } else if c { d } else { e }
+    if a is Some { v } { b }
+    if a is .None { b }
+    while a.f() { b }
+    match a { b => c }
+    if (P { x } == p) { }
+    if f(P { x }) { }
+}
+
+---
+
+(source_file
+  (function
+    name: (identifier)
+    parameters: (parameters)
+    body: (block
+      (if_expression
+        condition: (identifier)
+        consequence: (block
+          (identifier))
+        alternative: (if_expression
+          condition: (identifier)
+          consequence: (block
+            (identifier))
+          alternative: (block
+            (identifier))))
+      (if_expression
+        condition: (is_expression
+          value: (identifier)
+          pattern: (struct_pattern
+            name: (identifier)
+            fields: (field_patterns
+              (field_pattern
+                name: (identifier)))))
+        consequence: (block
+          (identifier)))
+      (if_expression
+        condition: (is_expression
+          value: (identifier)
+          pattern: (implicit_variant
+            name: (identifier)))
+        consequence: (block
+          (identifier)))
+      (while_expression
+        condition: (call_expression
+          function: (member_expression
+            object: (identifier)
+            member: (identifier))
+          arguments: (arguments))
+        body: (block
+          (identifier)))
+      (match_expression
+        value: (identifier)
+        body: (match_body
+          (match_arm
+            pattern: (identifier)
+            value: (identifier))))
+      (if_expression
+        condition: (parenthesized_expression
+          (binary_expression
+            left: (struct_expression
+              type: (identifier)
+              fields: (field_initializers
+                (field_initializer
+                  name: (identifier))))
+            right: (identifier)))
+        consequence: (block))
+      (if_expression
+        condition: (call_expression
+          function: (identifier)
+          arguments: (arguments
+            (argument
+              value: (struct_expression
+                type: (identifier)
+                fields: (field_initializers
+                  (field_initializer
+                    name: (identifier)))))))
+        consequence: (block)))))
+
+==================
+Loops
+==================
+fn f() {
+    for i in 0..n { i }
+    for (a, b) in mut xs { } else { c }
+    loop (i: u64 = 0, j = 1) {
+        if i > n { break j }
+        continue(i + 1, j)
+    }
+    loop { continue }
+    xs[1..]
+    xs[..2]
+    xs[a..=b]
+}
+
+---
+
+(source_file
+  (function
+    name: (identifier)
+    parameters: (parameters)
+    body: (block
+      (for_expression
+        pattern: (identifier)
+        iterable: (range_expression
+          start: (number)
+          end: (identifier))
+        body: (block
+          (identifier)))
+      (for_expression
+        pattern: (tuple_pattern
+          (identifier)
+          (identifier))
+        iterable: (identifier)
+        body: (block)
+        else: (block
+          (identifier)))
+      (loop_expression
+        state: (loop_state
+          (loop_variable
+            name: (identifier)
+            type: (type
+              name: (identifier))
+            value: (number))
+          (loop_variable
+            name: (identifier)
+            value: (number)))
+        body: (block
+          (if_expression
+            condition: (binary_expression
+              left: (identifier)
+              right: (identifier))
+            consequence: (block
+              (break_expression
+                value: (identifier))))
+          (continue_expression
+            arguments: (arguments
+              (argument
+                value: (binary_expression
+                  left: (identifier)
+                  right: (number)))
+              (argument
+                value: (identifier))))))
+      (loop_expression
+        body: (block
+          (continue_expression)))
+      (index_expression
+        value: (identifier)
+        index: (range_expression
+          start: (number)))
+      (index_expression
+        value: (identifier)
+        index: (range_expression
+          end: (number)))
+      (index_expression
+        value: (identifier)
+        index: (range_expression
+          start: (identifier)
+          end: (identifier))))))
+
+==================
+Match arms
+==================
+fn f() {
+    match a {
+        1 | 2 => b
+        .Some(x) if x > 1 => { x }, _ => ()
+    }
+}
+
+---
+
+(source_file
+  (function
+    name: (identifier)
+    parameters: (parameters)
+    body: (block
+      (match_expression
+        value: (identifier)
+        body: (match_body
+          (match_arm
+            pattern: (or_pattern
+              (number)
+              (number))
+            value: (identifier))
+          (match_arm
+            pattern: (variant_pattern
+              name: (implicit_variant
+                name: (identifier))
+              (identifier))
+            guard: (binary_expression
+              left: (identifier)
+              right: (number))
+            value: (block
+              (identifier)))
+          (match_arm
+            pattern: (wildcard)
+            value: (unit)))))))
+
+==================
+Failures
+==================
+fn f() {
+    fail .Bad { code: 1 }
+    try f()
+    try { a()? } catch { E.B { x } => x, _ => ? }.len
+    a() catch { _ => 1 }
+    let .Some(x) = a else { return }
+    let assert Ok(y) = a
+    let z: u8 = a ?? fail E {}
+}
+
+---
+
+(source_file
+  (function
+    name: (identifier)
+    parameters: (parameters)
+    body: (block
+      (fail_expression
+        value: (struct_expression
+          type: (implicit_variant
+            name: (identifier))
+          fields: (field_initializers
+            (field_initializer
+              name: (identifier)
+              value: (number)))))
+      (try_expression
+        value: (call_expression
+          function: (identifier)
+          arguments: (arguments)))
+      (member_expression
+        object: (try_expression
+          value: (block
+            (propagate_expression
+              (call_expression
+                function: (identifier)
+                arguments: (arguments))))
+          body: (match_body
+            (match_arm
+              pattern: (struct_pattern
+                name: (scoped_identifier
+                  path: (identifier)
+                  name: (identifier))
+                fields: (field_patterns
+                  (field_pattern
+                    name: (identifier))))
+              value: (identifier))
+            (match_arm
+              pattern: (wildcard)
+              value: (pass_on))))
+        member: (identifier))
+      (catch_expression
+        value: (call_expression
+          function: (identifier)
+          arguments: (arguments))
+        body: (match_body
+          (match_arm
+            pattern: (wildcard)
+            value: (number))))
+      (let_statement
+        pattern: (variant_pattern
+          name: (implicit_variant
+            name: (identifier))
+          (identifier))
+        value: (identifier)
+        else: (block
+          (return_expression)))
+      (let_statement
+        pattern: (variant_pattern
+          name: (identifier)
+          (identifier))
+        value: (identifier))
+      (let_statement
+        pattern: (identifier)
+        type: (type
+          name: (identifier))
+        value: (coalesce_expression
+          left: (identifier)
+          right: (fail_expression
+            value: (struct_expression
+              type: (identifier)
+              fields: (field_initializers))))))))
+
+==================
+Services and concurrency
+==================
+fn f() {
+    provide { Clock.Fixed, S = L(1) } { a }
+    scope { fork { a } }
+    all { a(), b() }
+    race { a()
+        b() }
+    with_timeout(1) { a }
+    defer close(move a)
+    errdefer { b() }
+}
+
+---
+
+(source_file
+  (function
+    name: (identifier)
+    parameters: (parameters)
+    body: (block
+      (provide_expression
+        layers: (provided
+          (argument
+            value: (member_expression
+              object: (identifier)
+              member: (identifier)))
+          (argument
+            value: (assignment
+              left: (identifier)
+              right: (call_expression
+                function: (identifier)
+                arguments: (arguments
+                  (argument
+                    value: (number)))))))
+        body: (block
+          (identifier)))
+      (scope_expression
+        body: (block
+          (fork_expression
+            body: (block
+              (identifier)))))
+      (all_expression
+        arm: (call_expression
+          function: (identifier)
+          arguments: (arguments))
+        arm: (call_expression
+          function: (identifier)
+          arguments: (arguments)))
+      (race_expression
+        arm: (call_expression
+          function: (identifier)
+          arguments: (arguments))
+        arm: (call_expression
+          function: (identifier)
+          arguments: (arguments)))
+      (call_expression
+        function: (identifier)
+        arguments: (arguments
+          (argument
+            value: (number)))
+        trailing: (block
+          (identifier)))
+      (defer_statement
+        action: (call_expression
+          function: (identifier)
+          arguments: (arguments
+            (argument
+              value: (identifier)))))
+      (defer_statement
+        action: (block
+          (call_expression
+            function: (identifier)
+            arguments: (arguments)))))))
+
+==================
+Quotes and splices
+==================
+fn f() {
+    quote { $a.f($(b + 1)) }
+    quote { let $x = [..$xs] }
+}
+
+---
+
+(source_file
+  (function
+    name: (identifier)
+    parameters: (parameters)
+    body: (block
+      (quote_expression
+        body: (block
+          (call_expression
+            function: (member_expression
+              object: (splice
+                (identifier))
+              member: (identifier))
+            arguments: (arguments
+              (argument
+                value: (splice
+                  (binary_expression
+                    left: (identifier)
+                    right: (number))))))))
+      (quote_expression
+        body: (block
+          (let_statement
+            pattern: (splice
+              (identifier))
+            value: (list
+              (splice_list
+                (splice
+                  (identifier))))))))))
+
+==================
+Contextual keywords as names
+==================
+fn f() {
+    let from = type.in
+    scope.view(all, layer: test_)
+    x.match
+    x.type()
+}
+
+---
+
+(source_file
+  (function
+    name: (identifier)
+    parameters: (parameters)
+    body: (block
+      (let_statement
+        pattern: (identifier)
+        value: (member_expression
+          object: (identifier)
+          member: (identifier)))
+      (call_expression
+        function: (member_expression
+          object: (identifier)
+          member: (identifier))
+        arguments: (arguments
+          (argument
+            value: (identifier))
+          (argument
+            label: (identifier)
+            value: (identifier))))
+      (member_expression
+        object: (identifier)
+        member: (identifier))
+      (call_expression
+        function: (member_expression
+          object: (identifier)
+          member: (identifier))
+        arguments: (arguments)))))

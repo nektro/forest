@@ -1,0 +1,127 @@
+==================
+Patterns
+==================
+fn f() {
+    match a {
+        x => 1
+        _ => 1
+        -1 => 1
+        "s" => 1
+        () => 1
+        (a, _, (b, c)) => 1
+        A.B(x, y) => 1
+        std.A.B { x, y: .C, .. } => 1
+        Self.D | .E => 1
+    }
+}
+
+---
+
+(source_file
+  (function
+    name: (identifier)
+    parameters: (parameters)
+    body: (block
+      (match_expression
+        value: (identifier)
+        body: (match_body
+          (match_arm
+            pattern: (identifier)
+            value: (number))
+          (match_arm
+            pattern: (wildcard)
+            value: (number))
+          (match_arm
+            pattern: (unary_expression
+              operand: (number))
+            value: (number))
+          (match_arm
+            pattern: (string
+              (string_content))
+            value: (number))
+          (match_arm
+            pattern: (unit)
+            value: (number))
+          (match_arm
+            pattern: (tuple_pattern
+              (identifier)
+              (wildcard)
+              (tuple_pattern
+                (identifier)
+                (identifier)))
+            value: (number))
+          (match_arm
+            pattern: (variant_pattern
+              name: (scoped_identifier
+                path: (identifier)
+                name: (identifier))
+              (identifier)
+              (identifier))
+            value: (number))
+          (match_arm
+            pattern: (struct_pattern
+              name: (scoped_identifier
+                path: (scoped_identifier
+                  path: (identifier)
+                  name: (identifier))
+                name: (identifier))
+              fields: (field_patterns
+                (field_pattern
+                  name: (identifier))
+                (field_pattern
+                  name: (identifier)
+                  pattern: (implicit_variant
+                    name: (identifier)))
+                (rest_pattern)))
+            value: (number))
+          (match_arm
+            pattern: (or_pattern
+              (scoped_identifier
+                path: (self_type)
+                name: (identifier))
+              (implicit_variant
+                name: (identifier)))
+            value: (number)))))))
+
+==================
+Tests with is
+==================
+fn f() {
+    a is .A | .B && c
+    assert a is .Some(x)
+    a is Shape.Rect { w: 1 }
+}
+
+---
+
+(source_file
+  (function
+    name: (identifier)
+    parameters: (parameters)
+    body: (block
+      (binary_expression
+        left: (is_expression
+          value: (identifier)
+          pattern: (or_pattern
+            (implicit_variant
+              name: (identifier))
+            (implicit_variant
+              name: (identifier))))
+        right: (identifier))
+      (assert_expression
+        condition: (is_expression
+          value: (identifier)
+          pattern: (variant_pattern
+            name: (implicit_variant
+              name: (identifier))
+            (identifier))))
+      (is_expression
+        value: (identifier)
+        pattern: (struct_pattern
+          name: (scoped_identifier
+            path: (identifier)
+            name: (identifier))
+          fields: (field_patterns
+            (field_pattern
+              name: (identifier)
+              pattern: (number))))))))

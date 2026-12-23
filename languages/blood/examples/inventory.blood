@@ -1,0 +1,100 @@
+/// A small shop inventory: types, failures, services, closures and tests.
+namespace shop.inventory
+
+/// What can be wrong with an order.
+@derive(Copy, Eq)
+pub enum Problem {
+    Unknown
+    Short { wanted: u64, left: u64 }
+}
+
+pub struct Item {
+    name: str
+    count: u64
+    price: u64 = 1_00
+}
+
+const LOW: u64 = 5
+
+/// `item.total()`, in cents.
+pub fn Item.total(item: Item) -> u64 { item.count * item.price }
+
+/// Somewhere to keep the items.
+pub service Stock {
+    fn find(name: str) -> Option<u64>
+}
+
+pub layer Stock.Fixed(count: u64): Stock {
+    fn find(name: str) -> Option<u64> {
+        if name.is_empty() { .None } else { .Some(count) }
+    }
+}
+
+pub fn order(name: str, wanted: u64) -> u64 needs { Stock } fails { Problem } {
+    let .Some(left) = Stock.find(name) else { fail .Unknown }
+    if wanted > left {
+        fail .Short { wanted, left }
+    }
+    left - wanted
+}
+
+pub fn low(items: Vec<Item>) -> Vec<str> {
+    [item.name.clone() for item in items if item.count < LOW]
+}
+
+pub fn value(items: Vec<Item>) -> u64 {
+    let sum = 0
+    for item in items {
+        sum += item.total()
+    }
+    sum
+}
+
+pub fn describe(problem: Problem) -> str {
+    match problem {
+        .Unknown => "no such item"
+        .Short { wanted, left } if left == 0 => "$wanted wanted, but there are none"
+        .Short { wanted, left } => "${wanted - left} too many"
+    }
+}
+
+/// The first power of two that is at least `n`.
+pub fn round_up(n: u64) -> u64
+    requires n <= 1 << 32
+    ensures { r => r >= n }
+{
+    loop (size: u64 = 1) {
+        if size >= n { break size }
+        continue(size * 2)
+    }
+}
+
+pub fn largest<T: Copy>(items: Vec<T>, key: T -> u64) -> u64 {
+    let best = 0
+    for item in items {
+        let k = key(item)
+        if k > best { best = k }
+    }
+    best
+}
+
+test "an order takes from the stock" {
+    provide { Stock.Fixed(3) } {
+        assert order("bolt", 2)? == 1
+        let text = try { order("bolt", 4)?; "" } catch {
+            Problem.Short { wanted, .. } => "short of $wanted"
+            _ => ?
+        }
+        assert text == "short of 4"
+    }
+}
+
+test "values" {
+    let items: Vec<Item> = [Item { name: "nut", count: 2 }, Item { name: "bolt", count: 10, price: 25 }]
+    assert value(items) == 450
+    assert low(items).len() == 1
+    let sizes: Vec<u64> = [3, 9, 4]
+    assert largest(sizes) { n => n } == 9
+    assert round_up(100) == 128
+    assert describe(.Short { wanted: 5, left: 3 }) == "2 too many"
+}
