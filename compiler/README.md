@@ -18,11 +18,10 @@ blood build ts.main -o tree-sitter
 
 | Command | What it does |
 | --- | --- |
-| `./tree-sitter generate GRAMMAR OUT_DIR` | Write all of the next five, from a `grammar.js`, or from a `grammar.json` (which it then does not write). The module is `tree-sitter-NAME.wasm` |
+| `./tree-sitter generate GRAMMAR OUT_DIR` | Write all of the next four, from a `grammar.js`, or from a `grammar.json` (which it then does not write). The module is `tree-sitter-NAME.wasm` |
 | `./tree-sitter grammar GRAMMAR.JS OUT.JSON` | Write `grammar.json` |
 | `./tree-sitter node-types GRAMMAR.JSON OUT.JSON` | Write `node-types.json` |
-| `./tree-sitter parser GRAMMAR.JSON OUT.C` | Write `parser.c` |
-| `./tree-sitter headers OUT_DIR` | Write `tree_sitter/*.h`, which `parser.c` includes |
+| `./tree-sitter parser GRAMMAR.JSON OUT.C` | Write `parser.c`. To compile it, pass `-I include`, which has the `tree_sitter/parser.h` it includes |
 | `./tree-sitter wasm GRAMMAR.JSON OUT.WASM` | Write a WebAssembly module for web-tree-sitter, without a C compiler |
 | `./tree-sitter parse GRAMMAR.JSON FILE...` | Print the trees of files, the way upstream does |
 | `./tree-sitter query GRAMMAR.JSON QUERY.SCM FILE...` | Print what a query finds. With no files, only check the query |
@@ -82,6 +81,7 @@ bun upstream/compare-wasm.ts OURS_DIR CLANG_DIR json
 | `generate/` | `ts.gen` | From `grammar.js` to `grammar.json` (`grammar_js.blood`), from that to tables, and from tables to C (`render.blood`) or to a language in memory (`language.blood`), and from that to WebAssembly (`wasm.blood`) |
 | `runtime/` | `ts.rt` | Lexer, parser, trees, cursors and queries |
 | `corpus/` | `ts.corpus` | Reading corpus files |
+| `include/` | | Upstream's `tree_sitter/parser.h`, for compiling a `parser.c` |
 | `upstream/` | `ts.probe` | Comparing with upstream |
 
 Nodes are numbers in one array for the whole tree, not objects with reference counts. A `Node` is
@@ -98,7 +98,7 @@ about 85% smaller that way, or 44% when gzipped. It does not save memory.
 ## What is missing
 
 - **Incremental parsing.** Trees cannot be edited, and there is no `ts_tree_get_changed_ranges`.
-- **Running external scanners.** `parser` supports them, but the commands that make wasm or parse refuse such a grammar. No language here has one.
+- **Running external scanners.** `parser` supports them, but the commands that make wasm or parse refuse such a grammar. No language here has one. `include/` does not have the `alloc.h` and `array.h` that some scanners include.
 - **JavaScript.** Like upstream, it runs a `grammar.js` with another program and upstream's `dsl.js`. That program is always bun; there is no `--js-runtime`, and no built-in QuickJS.
 - **Predicates.** `Query.predicates` returns them, but as in upstream's C library, `#eq?` and the like are up to the caller. The `query` command ignores them.
 - **Input other than UTF-8 in one piece.** No UTF-16, and no reading in chunks.

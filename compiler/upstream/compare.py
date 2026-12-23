@@ -160,7 +160,7 @@ def main():
         output("cc", "-O2", "-I", source / "include", "-I", source / "src", "-o", reference, HERE / "upstream/reference.c", source / "src/lib.c")
         output(ts, "generate", grammar, tmp)
         library = tmp / "language.so"
-        output("cc", "-shared", "-fPIC", "-O1", "-I", tmp, "-o", library, tmp / "parser.c")
+        output("cc", "-shared", "-fPIC", "-O1", "-I", HERE / "include", "-o", library, tmp / "parser.c")
 
         files = []
         for i in range(count):
