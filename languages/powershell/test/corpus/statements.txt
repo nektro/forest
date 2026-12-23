@@ -1,0 +1,264 @@
+================================================================================
+If, elseif and else
+================================================================================
+if ($a) { 1 } elseif ($b) { 2 } else { 3 }
+
+---
+
+(program
+  (if_statement
+    condition: (condition
+      (variable))
+    consequence: (statement_block
+      (number))
+    alternative: (elseif_clause
+      condition: (condition
+        (variable))
+      consequence: (statement_block
+        (number)))
+    alternative: (else_clause
+      body: (statement_block
+        (number)))))
+
+================================================================================
+Else on the next line
+================================================================================
+if ($a) {
+  1
+}
+ElseIf ($b) {
+  2
+}
+
+else {
+  3
+}
+
+---
+
+(program
+  (if_statement
+    condition: (condition
+      (variable))
+    consequence: (statement_block
+      (number))
+    alternative: (elseif_clause
+      condition: (condition
+        (variable))
+      consequence: (statement_block
+        (number)))
+    alternative: (else_clause
+      body: (statement_block
+        (number)))))
+
+================================================================================
+A command after an if
+================================================================================
+if ($a) { 1 }
+elsewhere
+
+---
+
+(program
+  (if_statement
+    condition: (condition
+      (variable))
+    consequence: (statement_block
+      (number)))
+  (command
+    name: (command_name)))
+
+================================================================================
+Loops
+================================================================================
+foreach ($f in Get-ChildItem) { $f }
+for ($i = 0; $i -lt 10; $i++) { continue }
+while ($true) { break }
+do { $i-- } while ($i -gt 0)
+do { } until ($done)
+
+---
+
+(program
+  (foreach_statement
+    variable: (variable)
+    value: (command
+      name: (command_name))
+    body: (statement_block
+      (variable)))
+  (for_statement
+    initializer: (assignment_expression
+      left: (variable)
+      right: (number))
+    condition: (binary_expression
+      left: (variable)
+      right: (number))
+    update: (postfix_expression
+      argument: (variable))
+    body: (statement_block
+      (continue_statement)))
+  (while_statement
+    condition: (condition
+      (variable))
+    body: (statement_block
+      (break_statement)))
+  (do_statement
+    body: (statement_block
+      (postfix_expression
+        argument: (variable)))
+    condition: (condition
+      (binary_expression
+        left: (variable)
+        right: (number))))
+  (do_statement
+    body: (statement_block)
+    condition: (condition
+      (variable))))
+
+================================================================================
+Labeled loops
+================================================================================
+:outer foreach ($a in $b) {
+  foreach ($c in $d) { break outer }
+}
+
+---
+
+(program
+  (labeled_statement
+    label: (label)
+    body: (foreach_statement
+      variable: (variable)
+      value: (variable)
+      body: (statement_block
+        (foreach_statement
+          variable: (variable)
+          value: (variable)
+          body: (statement_block
+            (break_statement
+              label: (label))))))))
+
+================================================================================
+Switch
+================================================================================
+switch -Regex ($name) {
+  "^a" { "starts with a"; break }
+  { $_ -eq 3 } { "three" }
+  plain { "word" }
+  default { "other" }
+}
+
+---
+
+(program
+  (switch_statement
+    flag: (switch_parameter)
+    value: (condition
+      (variable))
+    body: (switch_body
+      (switch_clause
+        pattern: (expandable_string
+          (string_content))
+        body: (statement_block
+          (expandable_string
+            (string_content))
+          (break_statement)))
+      (switch_clause
+        pattern: (script_block
+          (binary_expression
+            left: (variable)
+            right: (number)))
+        body: (statement_block
+          (expandable_string
+            (string_content))))
+      (switch_clause
+        pattern: (word)
+        body: (statement_block
+          (expandable_string
+            (string_content))))
+      (switch_clause
+        body: (statement_block
+          (expandable_string
+            (string_content)))))))
+
+================================================================================
+Try, catch and finally
+================================================================================
+try {
+  risky
+}
+catch [System.IO.IOException], [System.Net.WebException] {
+  $_
+}
+catch { throw }
+finally { cleanup }
+
+---
+
+(program
+  (try_statement
+    body: (statement_block
+      (command
+        name: (command_name)))
+    (catch_clause
+      type: (type_literal
+        (type_name))
+      type: (type_literal
+        (type_name))
+      body: (statement_block
+        (variable)))
+    (catch_clause
+      body: (statement_block
+        (throw_statement)))
+    (finally_clause
+      body: (statement_block
+        (command
+          name: (command_name))))))
+
+================================================================================
+Trap
+================================================================================
+trap [Exception] { continue }
+
+---
+
+(program
+  (trap_statement
+    type: (type_literal
+      (type_name))
+    body: (statement_block
+      (continue_statement))))
+
+================================================================================
+Return, exit and throw
+================================================================================
+return
+return $x
+exit 1
+throw "bad"
+
+---
+
+(program
+  (return_statement)
+  (return_statement
+    value: (variable))
+  (exit_statement
+    value: (number))
+  (throw_statement
+    value: (expandable_string
+      (string_content))))
+
+================================================================================
+Using statements
+================================================================================
+using namespace System.Text
+using module .\Mod.psm1
+
+---
+
+(program
+  (using_statement
+    name: (word))
+  (using_statement
+    name: (word)))

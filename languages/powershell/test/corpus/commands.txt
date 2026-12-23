@@ -1,0 +1,229 @@
+================================================================================
+Command with arguments and parameters
+================================================================================
+Get-ChildItem -Path C:\src -Filter *.ps1 -Recurse
+
+---
+
+(program
+  (command
+    name: (command_name)
+    argument: (command_parameter)
+    argument: (word)
+    argument: (command_parameter)
+    argument: (word)
+    argument: (command_parameter)))
+
+================================================================================
+Parameter with a colon value
+================================================================================
+Get-Item -Path:$dir -Force:$false
+
+---
+
+(program
+  (command
+    name: (command_name)
+    argument: (command_parameter)
+    argument: (variable)
+    argument: (command_parameter)
+    argument: (variable)))
+
+================================================================================
+Arguments joined without spaces
+================================================================================
+Copy-Item $PSScriptRoot\bin\x.dll "$dest\x"_old -D$name=1
+
+---
+
+(program
+  (command
+    name: (command_name)
+    argument: (concatenation
+      (variable)
+      (word))
+    argument: (concatenation
+      (expandable_string
+        (variable)
+        (string_content))
+      (word))
+    argument: (concatenation
+      (command_parameter)
+      (variable)
+      (word))))
+
+================================================================================
+Argument lists
+================================================================================
+Write-Output a, b,
+  c
+
+---
+
+(program
+  (command
+    name: (command_name)
+    argument: (array_literal
+      (word)
+      (word)
+      (word))))
+
+================================================================================
+Splatting and stop parsing
+================================================================================
+Invoke-Thing @params
+icacls.exe C:\x --% /grant Everyone:(F)
+
+---
+
+(program
+  (command
+    name: (command_name)
+    argument: (splat_variable))
+  (command
+    name: (command_name)
+    argument: (word)
+    argument: (stop_parsing)))
+
+================================================================================
+Call and dot-source operators
+================================================================================
+& "C:\Program Files\x.exe" /quiet
+& $cmd @args
+. .\helpers.ps1
+
+---
+
+(program
+  (command
+    name: (expandable_string
+      (string_content))
+    argument: (word))
+  (command
+    name: (variable)
+    argument: (splat_variable))
+  (command
+    name: (word)))
+
+================================================================================
+Pipelines
+================================================================================
+Get-Process | Where-Object { $_.CPU -gt 10 } | % Name
+Get-Item x |
+  Select-Object -First 1
+
+---
+
+(program
+  (pipeline
+    (command
+      name: (command_name))
+    (command
+      name: (command_name)
+      argument: (script_block
+        (binary_expression
+          left: (member_access
+            object: (variable)
+            member: (member_name))
+          right: (number))))
+    (command
+      name: (command_name)
+      argument: (word)))
+  (pipeline
+    (command
+      name: (command_name)
+      argument: (word))
+    (command
+      name: (command_name)
+      argument: (command_parameter)
+      argument: (number))))
+
+================================================================================
+Pipeline chains and background jobs
+================================================================================
+git pull && make || echo failed
+Start-Server &
+
+---
+
+(program
+  (pipeline_chain
+    left: (pipeline_chain
+      left: (command
+        name: (command_name)
+        argument: (word))
+      right: (command
+        name: (command_name)))
+    right: (command
+      name: (command_name)
+      argument: (word)))
+  (command
+    name: (command_name)))
+
+================================================================================
+Redirections
+================================================================================
+build.exe > out.txt 2>&1
+Write-Host hi *> $null
+"text" >> log.txt
+
+---
+
+(program
+  (command
+    name: (command_name)
+    redirect: (redirection
+      operator: (redirection_operator)
+      target: (word))
+    redirect: (redirection
+      operator: (redirection_operator)))
+  (command
+    name: (command_name)
+    argument: (word)
+    redirect: (redirection
+      operator: (redirection_operator)
+      target: (variable)))
+  (redirected_expression
+    expression: (expandable_string
+      (string_content))
+    redirect: (redirection
+      operator: (redirection_operator)
+      target: (word))))
+
+================================================================================
+Keywords are words in arguments
+================================================================================
+Write-Host if else foreach in
+$x | foreach { $_ }
+
+---
+
+(program
+  (command
+    name: (command_name)
+    argument: (word)
+    argument: (word)
+    argument: (word)
+    argument: (word))
+  (pipeline
+    (variable)
+    (command
+      name: (command_name)
+      argument: (script_block
+        (variable)))))
+
+================================================================================
+Line continuation
+================================================================================
+Get-Thing -A 1 `
+  -B 2
+
+---
+
+(program
+  (command
+    name: (command_name)
+    argument: (command_parameter)
+    argument: (number)
+    argument: (command_parameter)
+    argument: (number)))

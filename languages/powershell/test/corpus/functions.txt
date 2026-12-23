@@ -1,0 +1,242 @@
+================================================================================
+Function with a parameter list
+================================================================================
+function Get-Thing([string]$Name, [int]$Count = 1) {
+  "$Name $Count"
+}
+
+---
+
+(program
+  (function_definition
+    name: (function_name)
+    parameters: (parameter_list
+      (parameter
+        type: (type_literal
+          (type_name))
+        name: (variable))
+      (parameter
+        type: (type_literal
+          (type_name))
+        name: (variable)
+        default: (number)))
+    body: (script_block
+      (expandable_string
+        (variable)
+        (string_content)
+        (variable)))))
+
+================================================================================
+Advanced function
+================================================================================
+function Invoke-It {
+  [CmdletBinding(SupportsShouldProcess)]
+  param(
+    [Parameter(Mandatory = $true, Position = 0)]
+    [ValidateSet("a", "b")]
+    [string]$Mode,
+    [switch]$Force
+  )
+  begin { $n = 0 }
+  process { $n++ }
+  end { $n }
+}
+
+---
+
+(program
+  (function_definition
+    name: (function_name)
+    body: (script_block
+      (param_block
+        attribute: (attribute
+          name: (type_name)
+          (attribute_argument
+            name: (argument_name)))
+        parameters: (parameter_list
+          (parameter
+            attribute: (attribute
+              name: (type_name)
+              (attribute_argument
+                name: (argument_name)
+                value: (variable))
+              (attribute_argument
+                name: (argument_name)
+                value: (number)))
+            attribute: (attribute
+              name: (type_name)
+              (expandable_string
+                (string_content))
+              (expandable_string
+                (string_content)))
+            type: (type_literal
+              (type_name))
+            name: (variable))
+          (parameter
+            type: (type_literal
+              (type_name))
+            name: (variable))))
+      (named_block
+        body: (statement_block
+          (assignment_expression
+            left: (variable)
+            right: (number))))
+      (named_block
+        body: (statement_block
+          (postfix_expression
+            argument: (variable))))
+      (named_block
+        body: (statement_block
+          (variable))))))
+
+================================================================================
+Scoped function and filter
+================================================================================
+function global:prompt { "PS> " }
+filter Only-Big { if ($_ -gt 10) { $_ } }
+
+---
+
+(program
+  (function_definition
+    name: (function_name)
+    body: (script_block
+      (expandable_string
+        (string_content))))
+  (function_definition
+    name: (function_name)
+    body: (script_block
+      (if_statement
+        condition: (condition
+          (binary_expression
+            left: (variable)
+            right: (number)))
+        consequence: (statement_block
+          (variable))))))
+
+================================================================================
+Script param block
+================================================================================
+#requires -Version 7
+[CmdletBinding()]
+param
+(
+  $Path = $PWD
+)
+Get-Item $Path
+
+---
+
+(program
+  (comment)
+  (param_block
+    attribute: (attribute
+      name: (type_name))
+    parameters: (parameter_list
+      (parameter
+        name: (variable)
+        default: (variable))))
+  (command
+    name: (command_name)
+    argument: (variable)))
+
+================================================================================
+Class
+================================================================================
+class Point : Base, IThing {
+  [int]$X
+  hidden static [int] $Count = 0
+  Point([int]$x) : base($x) { $this.X = $x }
+  [string] ToString() { return "($($this.X))" }
+}
+
+---
+
+(program
+  (class_definition
+    name: (type_name)
+    base: (type_name)
+    base: (type_name)
+    body: (class_body
+      (class_property
+        type: (type_literal
+          (type_name))
+        name: (variable))
+      (class_property
+        type: (type_literal
+          (type_name))
+        name: (variable)
+        value: (number))
+      (class_method
+        name: (member_name)
+        parameters: (parameter_list
+          (parameter
+            type: (type_literal
+              (type_name))
+            name: (variable)))
+        base_arguments: (argument_list
+          (variable))
+        body: (script_block
+          (assignment_expression
+            left: (member_access
+              object: (variable)
+              member: (member_name))
+            right: (variable))))
+      (class_method
+        type: (type_literal
+          (type_name))
+        name: (member_name)
+        parameters: (parameter_list)
+        body: (script_block
+          (return_statement
+            value: (expandable_string
+              (string_content)
+              (sub_expression
+                (member_access
+                  object: (variable)
+                  member: (member_name)))
+              (string_content))))))))
+
+================================================================================
+Enum
+================================================================================
+[Flags()] enum Color : byte {
+  Red = 1; Green = 2
+  Blue
+}
+
+---
+
+(program
+  (enum_definition
+    attribute: (attribute
+      name: (type_name))
+    name: (type_name)
+    base: (type_name)
+    body: (enum_body
+      (enum_member
+        name: (member_name)
+        value: (number))
+      (enum_member
+        name: (member_name)
+        value: (number))
+      (enum_member
+        name: (member_name)))))
+
+================================================================================
+Comments
+================================================================================
+# line comment
+<# block
+   comment #>
+$x = 1 # trailing
+
+---
+
+(program
+  (comment)
+  (comment)
+  (assignment_expression
+    left: (variable)
+    right: (number))
+  (comment))

@@ -1,0 +1,80 @@
+================================================================================
+Expandable strings
+================================================================================
+"Hello $name, it is $(Get-Date) in $env:TZ ${my var} `t `"q`" and ""quotes"" for $5"
+
+---
+
+(program
+  (expandable_string
+    (string_content)
+    (variable)
+    (string_content)
+    (sub_expression
+      (command
+        name: (command_name)))
+    (string_content)
+    (variable)
+    (string_content)
+    (variable)
+    (string_content)
+    (escape_sequence)
+    (string_content)
+    (escape_sequence)
+    (string_content)
+    (escape_sequence)
+    (string_content)
+    (variable)))
+
+================================================================================
+Verbatim strings
+================================================================================
+'it''s $not expanded'
+
+---
+
+(program
+  (verbatim_string))
+
+================================================================================
+Here-strings
+================================================================================
+$a = @"
+Hello $name
+"quoted" `n $(1 + 2)
+"@
+$b = @'
+literal $x
+'@
+
+---
+
+(program
+  (assignment_expression
+    left: (variable)
+    right: (expandable_here_string
+      (string_content)
+      (variable)
+      (string_content)
+      (escape_sequence)
+      (string_content)
+      (sub_expression
+        (binary_expression
+          left: (number)
+          right: (number)))))
+  (assignment_expression
+    left: (variable)
+    right: (verbatim_here_string)))
+
+================================================================================
+Empty here-string
+================================================================================
+$e = @"
+"@
+
+---
+
+(program
+  (assignment_expression
+    left: (variable)
+    right: (expandable_here_string)))

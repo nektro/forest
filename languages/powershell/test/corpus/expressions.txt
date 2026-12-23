@@ -1,0 +1,384 @@
+================================================================================
+Assignments
+================================================================================
+$x = 1
+$y += 2
+$a, $b = 1, 2
+$h.Name = Get-Name
+$z = if ($c) { 1 } else { 2 }
+
+---
+
+(program
+  (assignment_expression
+    left: (variable)
+    right: (number))
+  (assignment_expression
+    left: (variable)
+    right: (number))
+  (assignment_expression
+    left: (array_literal
+      (variable)
+      (variable))
+    right: (array_literal
+      (number)
+      (number)))
+  (assignment_expression
+    left: (member_access
+      object: (variable)
+      member: (member_name))
+    right: (command
+      name: (command_name)))
+  (assignment_expression
+    left: (variable)
+    right: (if_statement
+      condition: (condition
+        (variable))
+      consequence: (statement_block
+        (number))
+      alternative: (else_clause
+        body: (statement_block
+          (number))))))
+
+================================================================================
+Operator precedence
+================================================================================
+$r = 1 + 2 * 3 -eq 7 -and -not $f
+
+---
+
+(program
+  (assignment_expression
+    left: (variable)
+    right: (binary_expression
+      left: (binary_expression
+        left: (binary_expression
+          left: (number)
+          right: (binary_expression
+            left: (number)
+            right: (number)))
+        right: (number))
+      right: (unary_expression
+        argument: (variable)))))
+
+================================================================================
+Case-insensitive operators
+================================================================================
+$a -EQ $b -Or $a -ilike "x*" -cmatch "^A"
+
+---
+
+(program
+  (binary_expression
+    left: (binary_expression
+      left: (variable)
+      right: (variable))
+    right: (binary_expression
+      left: (binary_expression
+        left: (variable)
+        right: (expandable_string
+          (string_content)))
+      right: (expandable_string
+        (string_content)))))
+
+================================================================================
+Format, range, null coalescing and ternary
+================================================================================
+$s = "{0}" -f $n
+$r = 1..10
+$v = $a ?? $b
+$t = $ok ? "yes" : "no"
+
+---
+
+(program
+  (assignment_expression
+    left: (variable)
+    right: (binary_expression
+      left: (expandable_string
+        (string_content))
+      right: (variable)))
+  (assignment_expression
+    left: (variable)
+    right: (binary_expression
+      left: (number)
+      right: (number)))
+  (assignment_expression
+    left: (variable)
+    right: (binary_expression
+      left: (variable)
+      right: (variable)))
+  (assignment_expression
+    left: (variable)
+    right: (ternary_expression
+      condition: (variable)
+      consequence: (expandable_string
+        (string_content))
+      alternative: (expandable_string
+        (string_content)))))
+
+================================================================================
+Unary and postfix operators
+================================================================================
+$i++
+--$j
+$n = -$m
+$l = ,$item
+$w = -split $text
+
+---
+
+(program
+  (postfix_expression
+    argument: (variable))
+  (unary_expression
+    argument: (variable))
+  (assignment_expression
+    left: (variable)
+    right: (unary_expression
+      argument: (variable)))
+  (assignment_expression
+    left: (variable)
+    right: (unary_expression
+      argument: (variable)))
+  (assignment_expression
+    left: (variable)
+    right: (unary_expression
+      argument: (variable))))
+
+================================================================================
+Member access and method calls
+================================================================================
+$x.Name.Length
+$list.Add($item)
+$s.Replace("a", "b").Trim()
+$obj?.Value
+$h.$key
+$all.Where{ $_ -gt 1 }
+
+---
+
+(program
+  (member_access
+    object: (member_access
+      object: (variable)
+      member: (member_name))
+    member: (member_name))
+  (invocation_expression
+    function: (member_access
+      object: (variable)
+      member: (member_name))
+    arguments: (argument_list
+      (variable)))
+  (invocation_expression
+    function: (member_access
+      object: (invocation_expression
+        function: (member_access
+          object: (variable)
+          member: (member_name))
+        arguments: (argument_list
+          (expandable_string
+            (string_content))
+          (expandable_string
+            (string_content))))
+      member: (member_name))
+    arguments: (argument_list))
+  (member_access
+    object: (variable)
+    member: (member_name))
+  (member_access
+    object: (variable)
+    member: (variable))
+  (invocation_expression
+    function: (member_access
+      object: (variable)
+      member: (member_name))
+    arguments: (script_block
+      (binary_expression
+        left: (variable)
+        right: (number)))))
+
+================================================================================
+Static members and casts
+================================================================================
+[Math]::Round(1.5)
+[System.IO.Path]::Combine($a, "b")
+[int]$n = "5"
+[string[]]$names = @()
+[void]$list.Add(1)
+
+---
+
+(program
+  (invocation_expression
+    function: (member_access
+      object: (type_literal
+        (type_name))
+      member: (member_name))
+    arguments: (argument_list
+      (number)))
+  (invocation_expression
+    function: (member_access
+      object: (type_literal
+        (type_name))
+      member: (member_name))
+    arguments: (argument_list
+      (variable)
+      (expandable_string
+        (string_content))))
+  (assignment_expression
+    left: (cast_expression
+      type: (type_literal
+        (type_name))
+      value: (variable))
+    right: (expandable_string
+      (string_content)))
+  (assignment_expression
+    left: (cast_expression
+      type: (type_literal
+        (array_type
+          element: (type_name)))
+      value: (variable))
+    right: (array_expression))
+  (cast_expression
+    type: (type_literal
+      (type_name))
+    value: (invocation_expression
+      function: (member_access
+        object: (variable)
+        member: (member_name))
+      arguments: (argument_list
+        (number)))))
+
+================================================================================
+Generic types
+================================================================================
+$d = [System.Collections.Generic.Dictionary[string, int]]::new()
+
+---
+
+(program
+  (assignment_expression
+    left: (variable)
+    right: (invocation_expression
+      function: (member_access
+        object: (type_literal
+          (generic_type
+            name: (type_name)
+            argument: (type_name)
+            argument: (type_name)))
+        member: (member_name))
+      arguments: (argument_list))))
+
+================================================================================
+Indexing
+================================================================================
+$a[0]
+$a[-1]
+$h["key"]
+$a[1..3]
+
+---
+
+(program
+  (element_access
+    object: (variable)
+    index: (number))
+  (element_access
+    object: (variable)
+    index: (unary_expression
+      argument: (number)))
+  (element_access
+    object: (variable)
+    index: (expandable_string
+      (string_content)))
+  (element_access
+    object: (variable)
+    index: (binary_expression
+      left: (number)
+      right: (number))))
+
+================================================================================
+Arrays and hashtables
+================================================================================
+$a = @(1, 2, 3)
+$h = @{ Name = "x"; Count = 2
+  "quoted key" = $true
+}
+$o = [ordered]@{}
+
+---
+
+(program
+  (assignment_expression
+    left: (variable)
+    right: (array_expression
+      (array_literal
+        (number)
+        (number)
+        (number))))
+  (assignment_expression
+    left: (variable)
+    right: (hash_table
+      (hash_entry
+        key: (key)
+        value: (expandable_string
+          (string_content)))
+      (hash_entry
+        key: (key)
+        value: (number))
+      (hash_entry
+        key: (expandable_string
+          (string_content))
+        value: (variable))))
+  (assignment_expression
+    left: (variable)
+    right: (cast_expression
+      type: (type_literal
+        (type_name))
+      value: (hash_table))))
+
+================================================================================
+Subexpressions and script blocks
+================================================================================
+$n = $(Get-Date).Year
+$sb = { param($x) $x * 2 }
+
+---
+
+(program
+  (assignment_expression
+    left: (variable)
+    right: (member_access
+      object: (sub_expression
+        (command
+          name: (command_name)))
+      member: (member_name)))
+  (assignment_expression
+    left: (variable)
+    right: (script_block
+      (param_block
+        parameters: (parameter_list
+          (parameter
+            name: (variable))))
+      (binary_expression
+        left: (variable)
+        right: (number)))))
+
+================================================================================
+Numbers
+================================================================================
+$n = 42, 0x2A, 1.5e3, 10kb, 7L, .5
+
+---
+
+(program
+  (assignment_expression
+    left: (variable)
+    right: (array_literal
+      (number)
+      (number)
+      (number)
+      (number)
+      (number)
+      (number))))
