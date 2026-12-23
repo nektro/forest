@@ -1,0 +1,664 @@
+================================================================================
+Usings and namespaces
+================================================================================
+extern alias Old;
+global using System;
+using System.Text;
+using static System.Math;
+using Json = System.Text.Json.JsonSerializer;
+using unsafe P = int*;
+using Pair = (int A, string B);
+
+[assembly: CLSCompliant(true)]
+[module: A, B]
+
+namespace A.B
+{
+    using C;
+}
+
+--------------------------------------------------------------------------------
+
+(compilation_unit
+  (extern_alias_directive
+    name: (identifier))
+  (using_directive
+    name: (identifier))
+  (using_directive
+    name: (qualified_name
+      scope: (identifier)
+      name: (identifier)))
+  (using_directive
+    name: (qualified_type
+      scope: (type_identifier)
+      name: (type_identifier)))
+  (using_directive
+    alias: (identifier)
+    name: (qualified_type
+      scope: (qualified_type
+        scope: (qualified_type
+          scope: (type_identifier)
+          name: (type_identifier))
+        name: (type_identifier))
+      name: (type_identifier)))
+  (using_directive
+    alias: (identifier)
+    name: (pointer_type
+      type: (predefined_type)))
+  (using_directive
+    alias: (identifier)
+    name: (tuple_type
+      (tuple_element
+        type: (predefined_type)
+        name: (identifier))
+      (tuple_element
+        type: (predefined_type)
+        name: (identifier))))
+  (attribute_list
+    target: (identifier)
+    (attribute
+      name: (type_identifier)
+      arguments: (attribute_argument_list
+        (attribute_argument
+          value: (boolean_literal)))))
+  (attribute_list
+    target: (identifier)
+    (attribute
+      name: (type_identifier))
+    (attribute
+      name: (type_identifier)))
+  (namespace_declaration
+    name: (qualified_name
+      scope: (identifier)
+      name: (identifier))
+    body: (declaration_list
+      (using_directive
+        name: (identifier)))))
+
+================================================================================
+File-scoped namespace
+================================================================================
+namespace A.B;
+
+class C;
+
+--------------------------------------------------------------------------------
+
+(compilation_unit
+  (file_scoped_namespace_declaration
+    name: (qualified_name
+      scope: (identifier)
+      name: (identifier)))
+  (class_declaration
+    name: (identifier)))
+
+================================================================================
+Classes and generics
+================================================================================
+[Serializable, Obsolete("x", error: true)]
+public abstract partial class A<T, U>(int x) : B(x), I<T>
+    where T : class?, new()
+    where U : unmanaged, allows ref struct
+{
+}
+
+--------------------------------------------------------------------------------
+
+(compilation_unit
+  (class_declaration
+    (attribute_list
+      (attribute
+        name: (type_identifier))
+      (attribute
+        name: (type_identifier)
+        arguments: (attribute_argument_list
+          (attribute_argument
+            value: (string_literal
+              (string_content)))
+          (attribute_argument
+            name: (identifier)
+            value: (boolean_literal)))))
+    (modifier)
+    (modifier)
+    (modifier)
+    name: (identifier)
+    type_parameters: (type_parameter_list
+      (type_parameter
+        name: (identifier))
+      (type_parameter
+        name: (identifier)))
+    parameters: (parameter_list
+      (parameter
+        type: (predefined_type)
+        name: (identifier)))
+    bases: (base_list
+      (primary_constructor_base_type
+        type: (type_identifier)
+        arguments: (argument_list
+          (argument
+            (identifier))))
+      (generic_type
+        name: (type_identifier)
+        type_arguments: (type_argument_list
+          (type_identifier))))
+    (type_parameter_constraints_clause
+      target: (identifier)
+      (type_parameter_constraint)
+      (type_parameter_constraint
+        (constructor_constraint)))
+    (type_parameter_constraints_clause
+      target: (identifier)
+      (type_parameter_constraint)
+      (type_parameter_constraint))
+    body: (declaration_list)))
+
+================================================================================
+Structs, records, interfaces and enums
+================================================================================
+readonly ref struct S { }
+record R(int X, string Y = "");
+record struct P { }
+interface I<in T, out U> { }
+file enum E : byte { A = 1, B, }
+delegate T F<T>(ref T x, params T[] rest);
+
+--------------------------------------------------------------------------------
+
+(compilation_unit
+  (struct_declaration
+    (modifier)
+    (modifier)
+    name: (identifier)
+    body: (declaration_list))
+  (record_declaration
+    name: (identifier)
+    parameters: (parameter_list
+      (parameter
+        type: (predefined_type)
+        name: (identifier))
+      (parameter
+        type: (predefined_type)
+        name: (identifier)
+        default: (string_literal))))
+  (record_declaration
+    name: (identifier)
+    body: (declaration_list))
+  (interface_declaration
+    name: (identifier)
+    type_parameters: (type_parameter_list
+      (type_parameter
+        name: (identifier))
+      (type_parameter
+        name: (identifier)))
+    body: (declaration_list))
+  (enum_declaration
+    (modifier)
+    name: (identifier)
+    bases: (base_list
+      (predefined_type))
+    body: (enum_member_declaration_list
+      (enum_member_declaration
+        name: (identifier)
+        value: (integer_literal))
+      (enum_member_declaration
+        name: (identifier))))
+  (delegate_declaration
+    type: (type_identifier)
+    name: (identifier)
+    type_parameters: (type_parameter_list
+      (type_parameter
+        name: (identifier)))
+    parameters: (parameter_list
+      (parameter
+        modifier: (modifier)
+        type: (type_identifier)
+        name: (identifier))
+      (parameter
+        modifier: (modifier)
+        type: (array_type
+          type: (type_identifier)
+          rank: (array_rank_specifier))
+        name: (identifier)))))
+
+================================================================================
+Attribute targets
+================================================================================
+[assembly: A]
+[return: B]
+[method: C]
+int F([D] int assembly, int module) => assembly + module;
+
+--------------------------------------------------------------------------------
+
+(compilation_unit
+  (attribute_list
+    target: (identifier)
+    (attribute
+      name: (type_identifier)))
+  (local_function_statement
+    (attribute_list
+      (attribute
+        name: (type_identifier)))
+    (attribute_list
+      target: (identifier)
+      (attribute
+        name: (type_identifier)))
+    returns: (predefined_type)
+    name: (identifier)
+    parameters: (parameter_list
+      (parameter
+        (attribute_list
+          (attribute
+            name: (type_identifier)))
+        type: (predefined_type)
+        name: (identifier))
+      (parameter
+        type: (predefined_type)
+        name: (identifier)))
+    body: (arrow_expression_clause
+      (binary_expression
+        left: (identifier)
+        right: (identifier)))))
+
+================================================================================
+Unions, closed classes and extensions
+================================================================================
+union Pet(Cat, Dog);
+closed class Shape { }
+static class E
+{
+    extension<T>(IEnumerable<T> source)
+    {
+        public bool IsEmpty => !source.Any();
+    }
+}
+
+--------------------------------------------------------------------------------
+
+(compilation_unit
+  (union_declaration
+    name: (identifier)
+    parameters: (parameter_list
+      (parameter
+        type: (type_identifier))
+      (parameter
+        type: (type_identifier))))
+  (class_declaration
+    (modifier)
+    name: (identifier)
+    body: (declaration_list))
+  (class_declaration
+    (modifier)
+    name: (identifier)
+    body: (declaration_list
+      (extension_declaration
+        type_parameters: (type_parameter_list
+          (type_parameter
+            name: (identifier)))
+        parameters: (parameter_list
+          (parameter
+            type: (generic_type
+              name: (type_identifier)
+              type_arguments: (type_argument_list
+                (type_identifier)))
+            name: (identifier)))
+        body: (declaration_list
+          (property_declaration
+            (modifier)
+            type: (predefined_type)
+            name: (identifier)
+            value: (arrow_expression_clause
+              (prefix_unary_expression
+                operand: (invocation_expression
+                  function: (member_access_expression
+                    expression: (identifier)
+                    name: (identifier))
+                  arguments: (argument_list))))))))))
+
+================================================================================
+Fields, properties, indexers and events
+================================================================================
+class C
+{
+    private const int A = 1, B = 2;
+    fixed byte buffer[16];
+    public int X { get; private set; } = 1;
+    public required string Y { get => field; init => field = value; }
+    int Z => 1;
+    int I.W { get { return 1; } }
+    public int this[int i, int j] => i;
+    event Action? E;
+    event Action F { add { } remove { } }
+}
+
+--------------------------------------------------------------------------------
+
+(compilation_unit
+  (class_declaration
+    name: (identifier)
+    body: (declaration_list
+      (field_declaration
+        (modifier)
+        (modifier)
+        (variable_declaration
+          type: (predefined_type)
+          (variable_declarator
+            name: (identifier)
+            value: (integer_literal))
+          (variable_declarator
+            name: (identifier)
+            value: (integer_literal))))
+      (field_declaration
+        (modifier)
+        (variable_declaration
+          type: (predefined_type)
+          (variable_declarator
+            name: (identifier)
+            size: (bracketed_argument_list
+              (argument
+                (integer_literal))))))
+      (property_declaration
+        (modifier)
+        type: (predefined_type)
+        name: (identifier)
+        accessors: (accessor_list
+          (accessor_declaration)
+          (accessor_declaration
+            (modifier)))
+        value: (integer_literal))
+      (property_declaration
+        (modifier)
+        (modifier)
+        type: (predefined_type)
+        name: (identifier)
+        accessors: (accessor_list
+          (accessor_declaration
+            body: (arrow_expression_clause
+              (identifier)))
+          (accessor_declaration
+            body: (arrow_expression_clause
+              (assignment_expression
+                left: (identifier)
+                right: (identifier))))))
+      (property_declaration
+        type: (predefined_type)
+        name: (identifier)
+        value: (arrow_expression_clause
+          (integer_literal)))
+      (property_declaration
+        type: (predefined_type)
+        interface: (explicit_interface_specifier
+          (type_identifier))
+        name: (identifier)
+        accessors: (accessor_list
+          (accessor_declaration
+            body: (block
+              (return_statement
+                (integer_literal))))))
+      (indexer_declaration
+        (modifier)
+        type: (predefined_type)
+        (this)
+        parameters: (bracketed_parameter_list
+          (parameter
+            type: (predefined_type)
+            name: (identifier))
+          (parameter
+            type: (predefined_type)
+            name: (identifier)))
+        value: (arrow_expression_clause
+          (identifier)))
+      (event_field_declaration
+        (variable_declaration
+          type: (nullable_type
+            type: (type_identifier))
+          (variable_declarator
+            name: (identifier))))
+      (event_declaration
+        type: (type_identifier)
+        name: (identifier)
+        accessors: (accessor_list
+          (accessor_declaration
+            body: (block))
+          (accessor_declaration
+            body: (block)))))))
+
+================================================================================
+Methods, constructors and operators
+================================================================================
+class C
+{
+    static C() { }
+    public C(int x) : this() => X = x;
+    ~C() { }
+    async Task<int> M<T>(this T a, in int b, scoped ref int c, __arglist) where T : struct { }
+    void I<T>.N() { }
+    partial void O();
+    public static C operator +(C a, C b) => a;
+    public static C operator checked -(C a) => a;
+    public static explicit operator int(C a) => 1;
+    public static C operator >>>(C a, int b) => a;
+    public void operator +=(int x) { }
+}
+
+--------------------------------------------------------------------------------
+
+(compilation_unit
+  (class_declaration
+    name: (identifier)
+    body: (declaration_list
+      (constructor_declaration
+        (modifier)
+        name: (identifier)
+        parameters: (parameter_list)
+        body: (block))
+      (constructor_declaration
+        (modifier)
+        name: (identifier)
+        parameters: (parameter_list
+          (parameter
+            type: (predefined_type)
+            name: (identifier)))
+        initializer: (constructor_initializer
+          (this)
+          arguments: (argument_list))
+        body: (arrow_expression_clause
+          (assignment_expression
+            left: (identifier)
+            right: (identifier))))
+      (destructor_declaration
+        name: (identifier)
+        parameters: (parameter_list)
+        body: (block))
+      (method_declaration
+        (modifier)
+        returns: (generic_type
+          name: (type_identifier)
+          type_arguments: (type_argument_list
+            (predefined_type)))
+        name: (identifier)
+        type_parameters: (type_parameter_list
+          (type_parameter
+            name: (identifier)))
+        parameters: (parameter_list
+          (parameter
+            modifier: (modifier)
+            type: (type_identifier)
+            name: (identifier))
+          (parameter
+            modifier: (modifier)
+            type: (predefined_type)
+            name: (identifier))
+          (parameter
+            modifier: (modifier)
+            modifier: (modifier)
+            type: (predefined_type)
+            name: (identifier))
+          (arglist))
+        (type_parameter_constraints_clause
+          target: (identifier)
+          (type_parameter_constraint))
+        body: (block))
+      (method_declaration
+        returns: (predefined_type)
+        interface: (explicit_interface_specifier
+          (generic_type
+            name: (type_identifier)
+            type_arguments: (type_argument_list
+              (type_identifier))))
+        name: (identifier)
+        parameters: (parameter_list)
+        body: (block))
+      (method_declaration
+        (modifier)
+        returns: (predefined_type)
+        name: (identifier)
+        parameters: (parameter_list))
+      (operator_declaration
+        (modifier)
+        (modifier)
+        type: (type_identifier)
+        parameters: (parameter_list
+          (parameter
+            type: (type_identifier)
+            name: (identifier))
+          (parameter
+            type: (type_identifier)
+            name: (identifier)))
+        body: (arrow_expression_clause
+          (identifier)))
+      (operator_declaration
+        (modifier)
+        (modifier)
+        type: (type_identifier)
+        parameters: (parameter_list
+          (parameter
+            type: (type_identifier)
+            name: (identifier)))
+        body: (arrow_expression_clause
+          (identifier)))
+      (conversion_operator_declaration
+        (modifier)
+        (modifier)
+        type: (predefined_type)
+        parameters: (parameter_list
+          (parameter
+            type: (type_identifier)
+            name: (identifier)))
+        body: (arrow_expression_clause
+          (integer_literal)))
+      (operator_declaration
+        (modifier)
+        (modifier)
+        type: (type_identifier)
+        parameters: (parameter_list
+          (parameter
+            type: (type_identifier)
+            name: (identifier))
+          (parameter
+            type: (predefined_type)
+            name: (identifier)))
+        body: (arrow_expression_clause
+          (identifier)))
+      (operator_declaration
+        (modifier)
+        type: (predefined_type)
+        parameters: (parameter_list
+          (parameter
+            type: (predefined_type)
+            name: (identifier)))
+        body: (block)))))
+
+================================================================================
+Contextual keywords as names
+================================================================================
+class record2
+{
+    int value, get, partial, file, required, from;
+    void M(int where, int async) { var record = from + where; await(1); }
+}
+
+--------------------------------------------------------------------------------
+
+(compilation_unit
+  (class_declaration
+    name: (identifier)
+    body: (declaration_list
+      (field_declaration
+        (variable_declaration
+          type: (predefined_type)
+          (variable_declarator
+            name: (identifier))
+          (variable_declarator
+            name: (identifier))
+          (variable_declarator
+            name: (identifier))
+          (variable_declarator
+            name: (identifier))
+          (variable_declarator
+            name: (identifier))
+          (variable_declarator
+            name: (identifier))))
+      (method_declaration
+        returns: (predefined_type)
+        name: (identifier)
+        parameters: (parameter_list
+          (parameter
+            type: (predefined_type)
+            name: (identifier))
+          (parameter
+            type: (predefined_type)
+            name: (identifier)))
+        body: (block
+          (local_declaration_statement
+            (variable_declaration
+              type: (type_identifier)
+              (variable_declarator
+                name: (identifier)
+                value: (binary_expression
+                  left: (identifier)
+                  right: (identifier)))))
+          (expression_statement
+            (await_expression
+              (parenthesized_expression
+                (integer_literal)))))))))
+
+================================================================================
+Preprocessor directives
+================================================================================
+#define A
+#nullable enable
+class C
+{
+#if A && !B
+    int x;
+#else
+    int y;
+#endif
+    #region R
+    #endregion
+}
+
+--------------------------------------------------------------------------------
+
+(compilation_unit
+  (preprocessor_directive)
+  (preprocessor_directive)
+  (class_declaration
+    name: (identifier)
+    body: (declaration_list
+      (preprocessor_directive)
+      (field_declaration
+        (variable_declaration
+          type: (predefined_type)
+          (variable_declarator
+            name: (identifier))))
+      (preprocessor_directive)
+      (field_declaration
+        (variable_declaration
+          type: (predefined_type)
+          (variable_declarator
+            name: (identifier))))
+      (preprocessor_directive)
+      (preprocessor_directive)
+      (preprocessor_directive))))

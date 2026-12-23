@@ -1,0 +1,317 @@
+================================================================================
+Declarations
+================================================================================
+int a = 1, b;
+const int C = 1;
+var d = e;
+a * b;
+a<b> c;
+using var f = g;
+await using (var h = i) { }
+int F<T>(T x) where T : class => 1;
+static async void G() { }
+
+--------------------------------------------------------------------------------
+
+(compilation_unit
+  (local_declaration_statement
+    (variable_declaration
+      type: (predefined_type)
+      (variable_declarator
+        name: (identifier)
+        value: (integer_literal))
+      (variable_declarator
+        name: (identifier))))
+  (local_declaration_statement
+    (modifier)
+    (variable_declaration
+      type: (predefined_type)
+      (variable_declarator
+        name: (identifier)
+        value: (integer_literal))))
+  (local_declaration_statement
+    (variable_declaration
+      type: (type_identifier)
+      (variable_declarator
+        name: (identifier)
+        value: (identifier))))
+  (local_declaration_statement
+    (variable_declaration
+      type: (pointer_type
+        type: (type_identifier))
+      (variable_declarator
+        name: (identifier))))
+  (local_declaration_statement
+    (variable_declaration
+      type: (generic_type
+        name: (type_identifier)
+        type_arguments: (type_argument_list
+          (type_identifier)))
+      (variable_declarator
+        name: (identifier))))
+  (local_declaration_statement
+    (variable_declaration
+      type: (type_identifier)
+      (variable_declarator
+        name: (identifier)
+        value: (identifier))))
+  (using_statement
+    (variable_declaration
+      type: (type_identifier)
+      (variable_declarator
+        name: (identifier)
+        value: (identifier)))
+    body: (block))
+  (local_function_statement
+    returns: (predefined_type)
+    name: (identifier)
+    type_parameters: (type_parameter_list
+      (type_parameter
+        name: (identifier)))
+    parameters: (parameter_list
+      (parameter
+        type: (type_identifier)
+        name: (identifier)))
+    (type_parameter_constraints_clause
+      target: (identifier)
+      (type_parameter_constraint))
+    body: (arrow_expression_clause
+      (integer_literal)))
+  (local_function_statement
+    (modifier)
+    (modifier)
+    returns: (predefined_type)
+    name: (identifier)
+    parameters: (parameter_list)
+    body: (block)))
+
+================================================================================
+Conditionals
+================================================================================
+if (a) b(); else if (c) { } else d();
+switch (a)
+{
+    case 1:
+    case A b when b.C:
+        break;
+    case > 2: goto case 1;
+    case { D: 1 }: goto default;
+    default: goto end;
+}
+end: ;
+
+--------------------------------------------------------------------------------
+
+(compilation_unit
+  (if_statement
+    condition: (identifier)
+    consequence: (expression_statement
+      (invocation_expression
+        function: (identifier)
+        arguments: (argument_list)))
+    alternative: (if_statement
+      condition: (identifier)
+      consequence: (block)
+      alternative: (expression_statement
+        (invocation_expression
+          function: (identifier)
+          arguments: (argument_list)))))
+  (switch_statement
+    value: (identifier)
+    body: (switch_body
+      (switch_section
+        (switch_label
+          pattern: (constant_pattern
+            (integer_literal))))
+      (switch_section
+        (switch_label
+          pattern: (declaration_pattern
+            type: (type_identifier)
+            name: (identifier))
+          guard: (when_clause
+            (member_access_expression
+              expression: (identifier)
+              name: (identifier))))
+        (break_statement))
+      (switch_section
+        (switch_label
+          pattern: (relational_pattern
+            value: (integer_literal)))
+        (goto_statement
+          value: (integer_literal)))
+      (switch_section
+        (switch_label
+          pattern: (recursive_pattern
+            properties: (property_pattern_clause
+              (subpattern
+                name: (identifier)
+                pattern: (constant_pattern
+                  (integer_literal))))))
+        (goto_statement))
+      (switch_section
+        (switch_label)
+        (goto_statement
+          label: (identifier)))))
+  (labeled_statement
+    label: (identifier)
+    (empty_statement)))
+
+================================================================================
+Loops
+================================================================================
+for (int i = 0, j = 1; i < n; i++, j--) continue;
+for (;;) { }
+for (a = 1; ; ) break;
+foreach (var a in b) { }
+await foreach (A a in b) { }
+foreach (ref readonly var a in b) { }
+while (a) { }
+do { } while (a);
+
+--------------------------------------------------------------------------------
+
+(compilation_unit
+  (for_statement
+    initializer: (variable_declaration
+      type: (predefined_type)
+      (variable_declarator
+        name: (identifier)
+        value: (integer_literal))
+      (variable_declarator
+        name: (identifier)
+        value: (integer_literal)))
+    condition: (binary_expression
+      left: (identifier)
+      right: (identifier))
+    update: (postfix_unary_expression
+      operand: (identifier))
+    update: (postfix_unary_expression
+      operand: (identifier))
+    body: (continue_statement))
+  (for_statement
+    body: (block))
+  (for_statement
+    initializer: (assignment_expression
+      left: (identifier)
+      right: (integer_literal))
+    body: (break_statement))
+  (foreach_statement
+    type: (type_identifier)
+    left: (identifier)
+    right: (identifier)
+    body: (block))
+  (foreach_statement
+    type: (type_identifier)
+    left: (identifier)
+    right: (identifier)
+    body: (block))
+  (foreach_statement
+    type: (ref_type
+      type: (type_identifier))
+    left: (identifier)
+    right: (identifier)
+    body: (block))
+  (while_statement
+    condition: (identifier)
+    body: (block))
+  (do_statement
+    body: (block)
+    condition: (identifier)))
+
+================================================================================
+Exceptions
+================================================================================
+try { }
+catch (E e) when (e.A) { throw; }
+catch (E) { }
+catch { throw e; }
+finally { }
+
+--------------------------------------------------------------------------------
+
+(compilation_unit
+  (try_statement
+    body: (block)
+    (catch_clause
+      (catch_declaration
+        type: (type_identifier)
+        name: (identifier))
+      filter: (catch_filter_clause
+        (member_access_expression
+          expression: (identifier)
+          name: (identifier)))
+      body: (block
+        (throw_statement)))
+    (catch_clause
+      (catch_declaration
+        type: (type_identifier))
+      body: (block))
+    (catch_clause
+      body: (block
+        (throw_statement
+          (identifier))))
+    (finally_clause
+      body: (block))))
+
+================================================================================
+Other statements
+================================================================================
+lock (a) { }
+fixed (int* p = a, q = &b[0]) { }
+unsafe { }
+checked { a++; }
+unchecked { }
+using (a) { }
+yield return 1;
+yield break;
+return;
+return ref a;
+yield(1);
+
+--------------------------------------------------------------------------------
+
+(compilation_unit
+  (lock_statement
+    value: (identifier)
+    body: (block))
+  (fixed_statement
+    (variable_declaration
+      type: (pointer_type
+        type: (predefined_type))
+      (variable_declarator
+        name: (identifier)
+        value: (identifier))
+      (variable_declarator
+        name: (identifier)
+        value: (prefix_unary_expression
+          operand: (element_access_expression
+            expression: (identifier)
+            arguments: (bracketed_argument_list
+              (argument
+                (integer_literal)))))))
+    body: (block))
+  (unsafe_statement
+    (block))
+  (checked_statement
+    (block
+      (expression_statement
+        (postfix_unary_expression
+          operand: (identifier)))))
+  (checked_statement
+    (block))
+  (using_statement
+    (identifier)
+    body: (block))
+  (yield_statement
+    (integer_literal))
+  (yield_statement)
+  (return_statement)
+  (return_statement
+    (ref_expression
+      (identifier)))
+  (expression_statement
+    (invocation_expression
+      function: (identifier)
+      arguments: (argument_list
+        (argument
+          (integer_literal))))))

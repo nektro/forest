@@ -1,0 +1,346 @@
+================================================================================
+Is and as
+================================================================================
+x is A;
+x is A.B;
+x is A<B>;
+x is A b;
+x is not null;
+x as A.B;
+
+--------------------------------------------------------------------------------
+
+(compilation_unit
+  (expression_statement
+    (is_expression
+      left: (identifier)
+      right: (type_identifier)))
+  (expression_statement
+    (is_expression
+      left: (identifier)
+      right: (qualified_type
+        scope: (type_identifier)
+        name: (type_identifier))))
+  (expression_statement
+    (is_expression
+      left: (identifier)
+      right: (generic_type
+        name: (type_identifier)
+        type_arguments: (type_argument_list
+          (type_identifier)))))
+  (expression_statement
+    (is_pattern_expression
+      expression: (identifier)
+      pattern: (declaration_pattern
+        type: (type_identifier)
+        name: (identifier))))
+  (expression_statement
+    (is_pattern_expression
+      expression: (identifier)
+      pattern: (negated_pattern
+        pattern: (constant_pattern
+          (null_literal)))))
+  (expression_statement
+    (as_expression
+      left: (identifier)
+      right: (qualified_type
+        scope: (type_identifier)
+        name: (type_identifier)))))
+
+================================================================================
+Combined patterns
+================================================================================
+x is 1 or 2 and not 3;
+x is >= 'a' and <= 'z';
+x is (1 or 2);
+x is A and { B: 1 } && y;
+
+--------------------------------------------------------------------------------
+
+(compilation_unit
+  (expression_statement
+    (is_pattern_expression
+      expression: (identifier)
+      pattern: (binary_pattern
+        left: (constant_pattern
+          (integer_literal))
+        right: (binary_pattern
+          left: (constant_pattern
+            (integer_literal))
+          right: (negated_pattern
+            pattern: (constant_pattern
+              (integer_literal)))))))
+  (expression_statement
+    (is_pattern_expression
+      expression: (identifier)
+      pattern: (binary_pattern
+        left: (relational_pattern
+          value: (character_literal))
+        right: (relational_pattern
+          value: (character_literal)))))
+  (expression_statement
+    (is_pattern_expression
+      expression: (identifier)
+      pattern: (parenthesized_pattern
+        (binary_pattern
+          left: (constant_pattern
+            (integer_literal))
+          right: (constant_pattern
+            (integer_literal))))))
+  (expression_statement
+    (binary_expression
+      left: (is_pattern_expression
+        expression: (identifier)
+        pattern: (binary_pattern
+          left: (constant_pattern
+            (identifier))
+          right: (recursive_pattern
+            properties: (property_pattern_clause
+              (subpattern
+                name: (identifier)
+                pattern: (constant_pattern
+                  (integer_literal)))))))
+      right: (identifier))))
+
+================================================================================
+Recursive patterns
+================================================================================
+x is { };
+x is A { B: 1, C.D: var d } e;
+x is (1, _);
+x is A(1, B: var b) { C: 2 };
+x is var (a, (b, _));
+
+--------------------------------------------------------------------------------
+
+(compilation_unit
+  (expression_statement
+    (is_pattern_expression
+      expression: (identifier)
+      pattern: (recursive_pattern
+        properties: (property_pattern_clause))))
+  (expression_statement
+    (is_pattern_expression
+      expression: (identifier)
+      pattern: (recursive_pattern
+        type: (type_identifier)
+        properties: (property_pattern_clause
+          (subpattern
+            name: (identifier)
+            pattern: (constant_pattern
+              (integer_literal)))
+          (subpattern
+            name: (member_access_expression
+              expression: (identifier)
+              name: (identifier))
+            pattern: (declaration_pattern
+              type: (type_identifier)
+              name: (identifier))))
+        name: (identifier))))
+  (expression_statement
+    (is_pattern_expression
+      expression: (identifier)
+      pattern: (recursive_pattern
+        positional: (positional_pattern_clause
+          (subpattern
+            pattern: (constant_pattern
+              (integer_literal)))
+          (subpattern
+            pattern: (constant_pattern
+              (identifier)))))))
+  (expression_statement
+    (is_pattern_expression
+      expression: (identifier)
+      pattern: (recursive_pattern
+        type: (type_identifier)
+        positional: (positional_pattern_clause
+          (subpattern
+            pattern: (constant_pattern
+              (integer_literal)))
+          (subpattern
+            name: (identifier)
+            pattern: (declaration_pattern
+              type: (type_identifier)
+              name: (identifier))))
+        properties: (property_pattern_clause
+          (subpattern
+            name: (identifier)
+            pattern: (constant_pattern
+              (integer_literal)))))))
+  (expression_statement
+    (is_pattern_expression
+      expression: (identifier)
+      pattern: (recursive_pattern
+        type: (type_identifier)
+        positional: (positional_pattern_clause
+          (subpattern
+            pattern: (constant_pattern
+              (identifier)))
+          (subpattern
+            pattern: (recursive_pattern
+              positional: (positional_pattern_clause
+                (subpattern
+                  pattern: (constant_pattern
+                    (identifier)))
+                (subpattern
+                  pattern: (constant_pattern
+                    (identifier)))))))))))
+
+================================================================================
+List patterns
+================================================================================
+x is [];
+x is [1, .., var a];
+x is [var a, .. var rest] b;
+
+--------------------------------------------------------------------------------
+
+(compilation_unit
+  (expression_statement
+    (is_pattern_expression
+      expression: (identifier)
+      pattern: (list_pattern)))
+  (expression_statement
+    (is_pattern_expression
+      expression: (identifier)
+      pattern: (list_pattern
+        (constant_pattern
+          (integer_literal))
+        (slice_pattern)
+        (declaration_pattern
+          type: (type_identifier)
+          name: (identifier)))))
+  (expression_statement
+    (is_pattern_expression
+      expression: (identifier)
+      pattern: (list_pattern
+        (declaration_pattern
+          type: (type_identifier)
+          name: (identifier))
+        (slice_pattern
+          (declaration_pattern
+            type: (type_identifier)
+            name: (identifier)))
+        name: (identifier)))))
+
+================================================================================
+Switch expressions
+================================================================================
+x = y switch
+{
+    1 => a,
+    A.B => b,
+    C<D> => c,
+    (E e, _) when e.F() => d,
+    string { Length: > 1 } s => s,
+    _ => throw z,
+};
+
+--------------------------------------------------------------------------------
+
+(compilation_unit
+  (expression_statement
+    (assignment_expression
+      left: (identifier)
+      right: (switch_expression
+        value: (identifier)
+        (switch_expression_arm
+          pattern: (constant_pattern
+            (integer_literal))
+          value: (identifier))
+        (switch_expression_arm
+          pattern: (constant_pattern
+            (member_access_expression
+              expression: (identifier)
+              name: (identifier)))
+          value: (identifier))
+        (switch_expression_arm
+          pattern: (type_pattern
+            type: (generic_type
+              name: (type_identifier)
+              type_arguments: (type_argument_list
+                (type_identifier))))
+          value: (identifier))
+        (switch_expression_arm
+          pattern: (recursive_pattern
+            positional: (positional_pattern_clause
+              (subpattern
+                pattern: (declaration_pattern
+                  type: (type_identifier)
+                  name: (identifier)))
+              (subpattern
+                pattern: (constant_pattern
+                  (identifier)))))
+          guard: (when_clause
+            (invocation_expression
+              function: (member_access_expression
+                expression: (identifier)
+                name: (identifier))
+              arguments: (argument_list)))
+          value: (identifier))
+        (switch_expression_arm
+          pattern: (recursive_pattern
+            type: (predefined_type)
+            properties: (property_pattern_clause
+              (subpattern
+                name: (identifier)
+                pattern: (relational_pattern
+                  value: (integer_literal))))
+            name: (identifier))
+          value: (identifier))
+        (switch_expression_arm
+          pattern: (constant_pattern
+            (identifier))
+          value: (throw_expression
+            (identifier)))))))
+
+================================================================================
+Deconstruction
+================================================================================
+var (a, b) = c;
+(int a, var b) = c;
+(a, b) = (b, a);
+foreach (var (a, b) in c) { }
+
+--------------------------------------------------------------------------------
+
+(compilation_unit
+  (expression_statement
+    (assignment_expression
+      left: (declaration_expression
+        type: (type_identifier)
+        name: (parenthesized_variable_designation
+          (identifier)
+          (identifier)))
+      right: (identifier)))
+  (expression_statement
+    (assignment_expression
+      left: (tuple_expression
+        (argument
+          (declaration_expression
+            type: (predefined_type)
+            name: (identifier)))
+        (argument
+          (declaration_expression
+            type: (type_identifier)
+            name: (identifier))))
+      right: (identifier)))
+  (expression_statement
+    (assignment_expression
+      left: (tuple_expression
+        (argument
+          (identifier))
+        (argument
+          (identifier)))
+      right: (tuple_expression
+        (argument
+          (identifier))
+        (argument
+          (identifier)))))
+  (foreach_statement
+    type: (type_identifier)
+    left: (parenthesized_variable_designation
+      (identifier)
+      (identifier))
+    right: (identifier)
+    body: (block)))

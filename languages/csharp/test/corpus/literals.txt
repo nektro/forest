@@ -1,0 +1,240 @@
+================================================================================
+Numbers
+================================================================================
+0; 1_000; 0xFFul; 0b1010_1010; 1L;
+1.5; .5; 1e10; 1f; 2.5m; 1_0.0_1e-5d;
+1.ToString();
+
+--------------------------------------------------------------------------------
+
+(compilation_unit
+  (expression_statement
+    (integer_literal))
+  (expression_statement
+    (integer_literal))
+  (expression_statement
+    (integer_literal))
+  (expression_statement
+    (integer_literal))
+  (expression_statement
+    (integer_literal))
+  (expression_statement
+    (real_literal))
+  (expression_statement
+    (real_literal))
+  (expression_statement
+    (real_literal))
+  (expression_statement
+    (real_literal))
+  (expression_statement
+    (real_literal))
+  (expression_statement
+    (real_literal))
+  (expression_statement
+    (invocation_expression
+      function: (member_access_expression
+        expression: (integer_literal)
+        name: (identifier))
+      arguments: (argument_list))))
+
+================================================================================
+Characters and strings
+================================================================================
+'a'; '\''; '\u0041'; '\\';
+""; "a\n\"b\x41\U0001F600"; "a"u8;
+@"a\""b""
+c";
+
+--------------------------------------------------------------------------------
+
+(compilation_unit
+  (expression_statement
+    (character_literal))
+  (expression_statement
+    (character_literal))
+  (expression_statement
+    (character_literal))
+  (expression_statement
+    (character_literal))
+  (expression_statement
+    (string_literal))
+  (expression_statement
+    (string_literal
+      (string_content)
+      (escape_sequence)
+      (escape_sequence)
+      (string_content)
+      (escape_sequence)
+      (escape_sequence)))
+  (expression_statement
+    (string_literal
+      (string_content)))
+  (expression_statement
+    (verbatim_string_literal)))
+
+================================================================================
+Raw strings
+================================================================================
+"""a "quoted" b""";
+"""
+  a
+    ""b
+  """;
+""""
+  """
+  """"u8;
+
+--------------------------------------------------------------------------------
+
+(compilation_unit
+  (expression_statement
+    (raw_string_literal))
+  (expression_statement
+    (raw_string_literal))
+  (expression_statement
+    (raw_string_literal)))
+
+================================================================================
+Interpolated strings
+================================================================================
+$"a{b}c{{d}}\n";
+$"{a,-10:N2}{b:yyyy-MM-dd}{(c ? d : e)}";
+$"{$"{a}"}{b["c"]}";
+$@"a""{b}\";
+@$"{a}
+b";
+
+--------------------------------------------------------------------------------
+
+(compilation_unit
+  (expression_statement
+    (interpolated_string_expression
+      (string_content)
+      (interpolation
+        value: (identifier))
+      (string_content)
+      (escape_sequence)
+      (string_content)
+      (escape_sequence)
+      (escape_sequence)))
+  (expression_statement
+    (interpolated_string_expression
+      (interpolation
+        value: (identifier)
+        alignment: (prefix_unary_expression
+          operand: (integer_literal))
+        format: (interpolation_format))
+      (interpolation
+        value: (identifier)
+        format: (interpolation_format))
+      (interpolation
+        value: (parenthesized_expression
+          (conditional_expression
+            condition: (identifier)
+            consequence: (identifier)
+            alternative: (identifier))))))
+  (expression_statement
+    (interpolated_string_expression
+      (interpolation
+        value: (interpolated_string_expression
+          (interpolation
+            value: (identifier))))
+      (interpolation
+        value: (element_access_expression
+          expression: (identifier)
+          arguments: (bracketed_argument_list
+            (argument
+              (string_literal
+                (string_content))))))))
+  (expression_statement
+    (interpolated_string_expression
+      (string_content)
+      (escape_sequence)
+      (interpolation
+        value: (identifier))
+      (string_content)))
+  (expression_statement
+    (interpolated_string_expression
+      (interpolation
+        value: (identifier))
+      (string_content))))
+
+================================================================================
+Raw interpolated strings
+================================================================================
+$"""a "{b}" c""";
+$$"""{ "a": {{b}} }""";
+$$$"""{{a}}{{{b}}}""";
+$"""
+  {a}
+  """;
+
+--------------------------------------------------------------------------------
+
+(compilation_unit
+  (expression_statement
+    (interpolated_string_expression
+      (string_content)
+      (string_content)
+      (interpolation
+        value: (identifier))
+      (string_content)
+      (string_content)))
+  (expression_statement
+    (interpolated_string_expression
+      (string_content)
+      (string_content)
+      (string_content)
+      (string_content)
+      (string_content)
+      (string_content)
+      (interpolation
+        value: (identifier))
+      (string_content)
+      (string_content)))
+  (expression_statement
+    (interpolated_string_expression
+      (string_content)
+      (string_content)
+      (string_content)
+      (interpolation
+        value: (identifier))))
+  (expression_statement
+    (interpolated_string_expression
+      (string_content)
+      (interpolation
+        value: (identifier))
+      (string_content))))
+
+================================================================================
+Booleans and null
+================================================================================
+true; false; null;
+
+--------------------------------------------------------------------------------
+
+(compilation_unit
+  (expression_statement
+    (boolean_literal))
+  (expression_statement
+    (boolean_literal))
+  (expression_statement
+    (null_literal)))
+
+================================================================================
+Comments
+================================================================================
+// a
+/* b * / **/
+/// <summary>c</summary>
+a; // d
+
+--------------------------------------------------------------------------------
+
+(compilation_unit
+  (comment)
+  (comment)
+  (comment)
+  (expression_statement
+    (identifier))
+  (comment))

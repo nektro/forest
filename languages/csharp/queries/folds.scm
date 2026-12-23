@@ -1,0 +1,17 @@
+[
+  (accessor_list)
+  (argument_list)
+  (attribute_list)
+  (block)
+  (collection_expression)
+  (comment)
+  (declaration_list)
+  (enum_member_declaration_list)
+  (initializer_expression)
+  (parameter_list)
+  (raw_string_literal)
+  (switch_body)
+  (switch_expression)
+  (switch_section)
+  (verbatim_string_literal)
+] @fold

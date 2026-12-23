@@ -1,0 +1,715 @@
+================================================================================
+Operators and precedence
+================================================================================
+a + b * c - d;
+a || b && c | d ^ e & f;
+a << 1 >> 2 >>> 3;
+a ?? b ?? c;
+a = b += c;
+a >>= 1;
+a >>>= 1;
+!a == ~b;
+-a++;
+*p = &q;
+a ? b : c ? d : e;
+
+--------------------------------------------------------------------------------
+
+(compilation_unit
+  (expression_statement
+    (binary_expression
+      left: (binary_expression
+        left: (identifier)
+        right: (binary_expression
+          left: (identifier)
+          right: (identifier)))
+      right: (identifier)))
+  (expression_statement
+    (binary_expression
+      left: (identifier)
+      right: (binary_expression
+        left: (identifier)
+        right: (binary_expression
+          left: (identifier)
+          right: (binary_expression
+            left: (identifier)
+            right: (binary_expression
+              left: (identifier)
+              right: (identifier)))))))
+  (expression_statement
+    (binary_expression
+      left: (binary_expression
+        left: (binary_expression
+          left: (identifier)
+          right: (integer_literal))
+        right: (integer_literal))
+      right: (integer_literal)))
+  (expression_statement
+    (binary_expression
+      left: (identifier)
+      right: (binary_expression
+        left: (identifier)
+        right: (identifier))))
+  (expression_statement
+    (assignment_expression
+      left: (identifier)
+      right: (assignment_expression
+        left: (identifier)
+        right: (identifier))))
+  (expression_statement
+    (assignment_expression
+      left: (identifier)
+      right: (integer_literal)))
+  (expression_statement
+    (assignment_expression
+      left: (identifier)
+      right: (integer_literal)))
+  (expression_statement
+    (binary_expression
+      left: (prefix_unary_expression
+        operand: (identifier))
+      right: (prefix_unary_expression
+        operand: (identifier))))
+  (expression_statement
+    (prefix_unary_expression
+      operand: (postfix_unary_expression
+        operand: (identifier))))
+  (expression_statement
+    (assignment_expression
+      left: (prefix_unary_expression
+        operand: (identifier))
+      right: (prefix_unary_expression
+        operand: (identifier))))
+  (expression_statement
+    (conditional_expression
+      condition: (identifier)
+      consequence: (identifier)
+      alternative: (conditional_expression
+        condition: (identifier)
+        consequence: (identifier)
+        alternative: (identifier)))))
+
+================================================================================
+Member access, calls and indexing
+================================================================================
+a.b.c();
+a?.b?[0]?.c!.d;
+a->b;
+int.Parse(s);
+f<int>(1)(2);
+F(x: 1, ref y, out var z, out int w, in v);
+a[1, ^1];
+a[1..]; a[..^1]; a[..];
+
+--------------------------------------------------------------------------------
+
+(compilation_unit
+  (expression_statement
+    (invocation_expression
+      function: (member_access_expression
+        expression: (member_access_expression
+          expression: (identifier)
+          name: (identifier))
+        name: (identifier))
+      arguments: (argument_list)))
+  (expression_statement
+    (member_access_expression
+      expression: (postfix_unary_expression
+        operand: (member_access_expression
+          expression: (element_access_expression
+            expression: (member_access_expression
+              expression: (identifier)
+              name: (identifier))
+            arguments: (bracketed_argument_list
+              (argument
+                (integer_literal))))
+          name: (identifier)))
+      name: (identifier)))
+  (expression_statement
+    (member_access_expression
+      expression: (identifier)
+      name: (identifier)))
+  (expression_statement
+    (invocation_expression
+      function: (member_access_expression
+        expression: (predefined_type)
+        name: (identifier))
+      arguments: (argument_list
+        (argument
+          (identifier)))))
+  (expression_statement
+    (invocation_expression
+      function: (invocation_expression
+        function: (generic_name
+          name: (identifier)
+          type_arguments: (type_argument_list
+            (predefined_type)))
+        arguments: (argument_list
+          (argument
+            (integer_literal))))
+      arguments: (argument_list
+        (argument
+          (integer_literal)))))
+  (expression_statement
+    (invocation_expression
+      function: (identifier)
+      arguments: (argument_list
+        (argument
+          name: (identifier)
+          (integer_literal))
+        (argument
+          modifier: (modifier)
+          (identifier))
+        (argument
+          modifier: (modifier)
+          (declaration_expression
+            type: (type_identifier)
+            name: (identifier)))
+        (argument
+          modifier: (modifier)
+          (declaration_expression
+            type: (predefined_type)
+            name: (identifier)))
+        (argument
+          modifier: (modifier)
+          (identifier)))))
+  (expression_statement
+    (element_access_expression
+      expression: (identifier)
+      arguments: (bracketed_argument_list
+        (argument
+          (integer_literal))
+        (argument
+          (prefix_unary_expression
+            operand: (integer_literal))))))
+  (expression_statement
+    (element_access_expression
+      expression: (identifier)
+      arguments: (bracketed_argument_list
+        (argument
+          (range_expression
+            start: (integer_literal))))))
+  (expression_statement
+    (element_access_expression
+      expression: (identifier)
+      arguments: (bracketed_argument_list
+        (argument
+          (range_expression
+            end: (prefix_unary_expression
+              operand: (integer_literal)))))))
+  (expression_statement
+    (element_access_expression
+      expression: (identifier)
+      arguments: (bracketed_argument_list
+        (argument
+          (range_expression))))))
+
+================================================================================
+Casts and parenthesized expressions
+================================================================================
+(a) - b;
+(a)(b);
+(a)b;
+(a)!b;
+(a)[0];
+(int)-a;
+(int[])[1, 2];
+(a, b);
+
+--------------------------------------------------------------------------------
+
+(compilation_unit
+  (expression_statement
+    (binary_expression
+      left: (parenthesized_expression
+        (identifier))
+      right: (identifier)))
+  (expression_statement
+    (cast_expression
+      type: (type_identifier)
+      value: (parenthesized_expression
+        (identifier))))
+  (expression_statement
+    (cast_expression
+      type: (type_identifier)
+      value: (identifier)))
+  (expression_statement
+    (cast_expression
+      type: (type_identifier)
+      value: (prefix_unary_expression
+        operand: (identifier))))
+  (expression_statement
+    (element_access_expression
+      expression: (parenthesized_expression
+        (identifier))
+      arguments: (bracketed_argument_list
+        (argument
+          (integer_literal)))))
+  (expression_statement
+    (cast_expression
+      type: (predefined_type)
+      value: (prefix_unary_expression
+        operand: (identifier))))
+  (expression_statement
+    (cast_expression
+      type: (array_type
+        type: (predefined_type)
+        rank: (array_rank_specifier))
+      value: (collection_expression
+        (integer_literal)
+        (integer_literal))))
+  (expression_statement
+    (tuple_expression
+      (argument
+        (identifier))
+      (argument
+        (identifier)))))
+
+================================================================================
+Generic names and comparisons
+================================================================================
+F(a < b, c > d);
+F(a<b, c>(d));
+i < n;
+a < b > c;
+
+--------------------------------------------------------------------------------
+
+(compilation_unit
+  (expression_statement
+    (invocation_expression
+      function: (identifier)
+      arguments: (argument_list
+        (argument
+          (binary_expression
+            left: (identifier)
+            right: (identifier)))
+        (argument
+          (binary_expression
+            left: (identifier)
+            right: (identifier))))))
+  (expression_statement
+    (invocation_expression
+      function: (identifier)
+      arguments: (argument_list
+        (argument
+          (invocation_expression
+            function: (generic_name
+              name: (identifier)
+              type_arguments: (type_argument_list
+                (type_identifier)
+                (type_identifier)))
+            arguments: (argument_list
+              (argument
+                (identifier))))))))
+  (expression_statement
+    (binary_expression
+      left: (identifier)
+      right: (identifier)))
+  (local_declaration_statement
+    (variable_declaration
+      type: (generic_type
+        name: (type_identifier)
+        type_arguments: (type_argument_list
+          (type_identifier)))
+      (variable_declarator
+        name: (identifier)))))
+
+================================================================================
+Object and array creation
+================================================================================
+new A();
+new A.B<int>(1) { X = 1, [2] = 3, Y = { 4 } };
+new() { };
+new { a.b, C = 1 };
+new int[2, 3][];
+new int[] { 1, 2 };
+new[] { 1 };
+new List<int> { { 1, 2 }, 3 };
+stackalloc int[3];
+stackalloc[] { 1 };
+a with { B = 1 };
+
+--------------------------------------------------------------------------------
+
+(compilation_unit
+  (expression_statement
+    (object_creation_expression
+      type: (type_identifier)
+      arguments: (argument_list)))
+  (expression_statement
+    (object_creation_expression
+      type: (qualified_type
+        scope: (type_identifier)
+        name: (generic_type
+          name: (type_identifier)
+          type_arguments: (type_argument_list
+            (predefined_type))))
+      arguments: (argument_list
+        (argument
+          (integer_literal)))
+      initializer: (initializer_expression
+        (assignment_expression
+          left: (identifier)
+          right: (integer_literal))
+        (assignment_expression
+          left: (collection_expression
+            (integer_literal))
+          right: (integer_literal))
+        (assignment_expression
+          left: (identifier)
+          right: (initializer_expression
+            (integer_literal))))))
+  (expression_statement
+    (implicit_object_creation_expression
+      arguments: (argument_list)
+      initializer: (initializer_expression)))
+  (expression_statement
+    (anonymous_object_creation_expression
+      (member_access_expression
+        expression: (identifier)
+        name: (identifier))
+      (assignment_expression
+        left: (identifier)
+        right: (integer_literal))))
+  (expression_statement
+    (array_creation_expression
+      type: (predefined_type)
+      rank: (array_rank_specifier
+        (integer_literal)
+        (integer_literal))
+      rank: (array_rank_specifier)))
+  (expression_statement
+    (array_creation_expression
+      type: (predefined_type)
+      rank: (array_rank_specifier)
+      initializer: (initializer_expression
+        (integer_literal)
+        (integer_literal))))
+  (expression_statement
+    (implicit_array_creation_expression
+      initializer: (initializer_expression
+        (integer_literal))))
+  (expression_statement
+    (object_creation_expression
+      type: (generic_type
+        name: (type_identifier)
+        type_arguments: (type_argument_list
+          (predefined_type)))
+      initializer: (initializer_expression
+        (initializer_expression
+          (integer_literal)
+          (integer_literal))
+        (integer_literal))))
+  (expression_statement
+    (stackalloc_expression
+      type: (predefined_type)
+      rank: (array_rank_specifier
+        (integer_literal))))
+  (expression_statement
+    (stackalloc_expression
+      initializer: (initializer_expression
+        (integer_literal))))
+  (expression_statement
+    (with_expression
+      value: (identifier)
+      initializer: (initializer_expression
+        (assignment_expression
+          left: (identifier)
+          right: (integer_literal))))))
+
+================================================================================
+Collection expressions
+================================================================================
+[];
+[1, ..a, b];
+[a..b];
+x = [with(capacity: 1), 2];
+
+--------------------------------------------------------------------------------
+
+(compilation_unit
+  (expression_statement
+    (collection_expression))
+  (expression_statement
+    (collection_expression
+      (integer_literal)
+      (spread_element
+        (identifier))
+      (identifier)))
+  (expression_statement
+    (collection_expression
+      (range_expression
+        start: (identifier)
+        end: (identifier))))
+  (expression_statement
+    (assignment_expression
+      left: (identifier)
+      right: (collection_expression
+        (invocation_expression
+          function: (identifier)
+          arguments: (argument_list
+            (argument
+              name: (identifier)
+              (integer_literal))))
+        (integer_literal)))))
+
+================================================================================
+Lambdas
+================================================================================
+x => x + 1;
+(x, y) => { };
+async (int x, ref int y) => await z;
+static () => 1;
+int (x) => x;
+(x = 1, params int[] y) => x;
+delegate (int x) { return x; };
+delegate { };
+[A] (x) => x;
+
+--------------------------------------------------------------------------------
+
+(compilation_unit
+  (expression_statement
+    (lambda_expression
+      parameters: (parameter
+        name: (identifier))
+      body: (binary_expression
+        left: (identifier)
+        right: (integer_literal))))
+  (expression_statement
+    (lambda_expression
+      parameters: (parameter_list
+        (parameter
+          name: (identifier))
+        (parameter
+          name: (identifier)))
+      body: (block)))
+  (expression_statement
+    (lambda_expression
+      (modifier)
+      parameters: (parameter_list
+        (parameter
+          type: (predefined_type)
+          name: (identifier))
+        (parameter
+          modifier: (modifier)
+          type: (predefined_type)
+          name: (identifier)))
+      body: (await_expression
+        (identifier))))
+  (expression_statement
+    (lambda_expression
+      (modifier)
+      parameters: (parameter_list)
+      body: (integer_literal)))
+  (expression_statement
+    (lambda_expression
+      type: (predefined_type)
+      parameters: (parameter_list
+        (parameter
+          name: (identifier)))
+      body: (identifier)))
+  (expression_statement
+    (lambda_expression
+      parameters: (parameter_list
+        (parameter
+          name: (identifier)
+          default: (integer_literal))
+        (parameter
+          modifier: (modifier)
+          type: (array_type
+            type: (predefined_type)
+            rank: (array_rank_specifier))
+          name: (identifier)))
+      body: (identifier)))
+  (expression_statement
+    (anonymous_method_expression
+      parameters: (parameter_list
+        (parameter
+          type: (predefined_type)
+          name: (identifier)))
+      body: (block
+        (return_statement
+          (identifier)))))
+  (expression_statement
+    (anonymous_method_expression
+      body: (block)))
+  (expression_statement
+    (lambda_expression
+      (attribute_list
+        (attribute
+          name: (type_identifier)))
+      parameters: (parameter_list
+        (parameter
+          name: (identifier)))
+      body: (identifier))))
+
+================================================================================
+Conditional or nullable type
+================================================================================
+x is A ? b : c;
+x is A? b ? c : d;
+x as A? ?? b;
+b ? [1] : [2];
+
+--------------------------------------------------------------------------------
+
+(compilation_unit
+  (expression_statement
+    (conditional_expression
+      condition: (is_expression
+        left: (identifier)
+        right: (type_identifier))
+      consequence: (identifier)
+      alternative: (identifier)))
+  (expression_statement
+    (conditional_expression
+      condition: (is_pattern_expression
+        expression: (identifier)
+        pattern: (declaration_pattern
+          type: (nullable_type
+            type: (type_identifier))
+          name: (identifier)))
+      consequence: (identifier)
+      alternative: (identifier)))
+  (expression_statement
+    (binary_expression
+      left: (as_expression
+        left: (identifier)
+        right: (nullable_type
+          type: (type_identifier)))
+      right: (identifier)))
+  (expression_statement
+    (conditional_expression
+      condition: (identifier)
+      consequence: (collection_expression
+        (integer_literal))
+      alternative: (collection_expression
+        (integer_literal)))))
+
+================================================================================
+Queries
+================================================================================
+from a in b
+from C c in d
+join e in f on a equals e into g
+where a > 1
+let h = a
+orderby h descending, a
+group a by h into i
+select i;
+
+--------------------------------------------------------------------------------
+
+(compilation_unit
+  (expression_statement
+    (query_expression
+      (from_clause
+        name: (identifier)
+        value: (identifier))
+      (from_clause
+        type: (type_identifier)
+        name: (identifier)
+        value: (identifier))
+      (join_clause
+        name: (identifier)
+        value: (identifier)
+        left: (identifier)
+        right: (identifier)
+        into: (identifier))
+      (where_clause
+        (binary_expression
+          left: (identifier)
+          right: (integer_literal)))
+      (let_clause
+        name: (identifier)
+        value: (identifier))
+      (orderby_clause
+        (ordering
+          (identifier))
+        (ordering
+          (identifier)))
+      (group_clause
+        (identifier)
+        (identifier))
+      (query_continuation
+        name: (identifier)
+        (select_clause
+          (identifier))))))
+
+================================================================================
+Other expressions
+================================================================================
+typeof(int);
+sizeof(A);
+default(A);
+default;
+nameof(a.b);
+checked(a + b);
+a ?? throw new E();
+ref a;
+__makeref(a);
+this[0];
+base.M();
+global::A.B();
+
+--------------------------------------------------------------------------------
+
+(compilation_unit
+  (expression_statement
+    (typeof_expression
+      type: (predefined_type)))
+  (expression_statement
+    (sizeof_expression
+      type: (type_identifier)))
+  (expression_statement
+    (default_expression
+      type: (type_identifier)))
+  (expression_statement
+    (default_expression))
+  (expression_statement
+    (invocation_expression
+      function: (identifier)
+      arguments: (argument_list
+        (argument
+          (member_access_expression
+            expression: (identifier)
+            name: (identifier))))))
+  (expression_statement
+    (checked_expression
+      (binary_expression
+        left: (identifier)
+        right: (identifier))))
+  (expression_statement
+    (binary_expression
+      left: (identifier)
+      right: (throw_expression
+        (object_creation_expression
+          type: (type_identifier)
+          arguments: (argument_list)))))
+  (expression_statement
+    (ref_expression
+      (identifier)))
+  (expression_statement
+    (makeref_expression
+      (type_identifier)))
+  (expression_statement
+    (element_access_expression
+      expression: (this)
+      arguments: (bracketed_argument_list
+        (argument
+          (integer_literal)))))
+  (expression_statement
+    (invocation_expression
+      function: (member_access_expression
+        expression: (base)
+        name: (identifier))
+      arguments: (argument_list)))
+  (expression_statement
+    (invocation_expression
+      function: (member_access_expression
+        expression: (alias_qualified_name
+          name: (identifier))
+        name: (identifier))
+      arguments: (argument_list))))

@@ -15,6 +15,7 @@ The demo is at https://nektro.github.io/forest/.
 | Batch (Windows cmd.exe) | [languages/batch](languages/batch) | none |
 | Blood | [languages/blood](languages/blood) | none |
 | C (C23, with GNU and MSVC extensions) | [languages/c](languages/c) | none |
+| C# (14, with unions from 15) | [languages/csharp](languages/csharp) | none |
 | CMake | [languages/cmake](languages/cmake) | none |
 | CSS | [languages/css](languages/css) | none |
 | Diff (unified, git, combined, context and normal) | [languages/diff](languages/diff) | none |
