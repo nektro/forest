@@ -7,11 +7,9 @@ import { addQueries, LAYOUT_VERSION, makeQuery, snapshot } from "./queries.js";
 const C = {};
 let ready: Promise<void> | undefined;
 
-/** All that can be asked of a query, as text. */
+/** All that can be asked of a query, but for places in its text, as text. */
 function describe(query: Query, parser: Parser, samples: string[]): string {
   const patterns = Array.from({ length: query.patternCount() }, (_, i) => [
-    query.startIndexForPattern(i),
-    query.endIndexForPattern(i),
     query.isPatternRooted(i),
     query.isPatternNonLocal(i),
   ]);
@@ -43,16 +41,16 @@ export async function precompile(name: string, wasm: Uint8Array, sources: Record
   const language = await Language.load(wasm);
   const parser = new Parser();
   parser.setLanguage(language);
-  const queries: [string, string, Uint8Array][] = [];
+  const queries: [string, Uint8Array][] = [];
   for (const [kind, source] of Object.entries(sources)) {
     const compiled = new Query(language, source);
     const bytes = snapshot(C, compiled[0]);
     const expected = describe(compiled, parser, samples);
     compiled.delete();
-    const restored = makeQuery(Query, C, language, source, bytes);
+    const restored = makeQuery(Query, C, language, bytes);
     if (describe(restored, parser, samples) !== expected) throw new Error(`${name}: the precompiled ${kind} query is not right`);
     restored.delete();
-    queries.push([kind, source, bytes]);
+    queries.push([kind, bytes]);
   }
   parser.delete();
   return addQueries(wasm, queries);

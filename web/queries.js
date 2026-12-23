@@ -111,16 +111,14 @@ export function restore(C, language, bytes) {
 }
 
 /**
- * `new Query(language, source)`, but with a snapshot in place of compiling, if there is one.
- * `C` is the object that was given to `Parser.init`.
+ * A web-tree-sitter `Query` from a snapshot. `C` is the object that was given to `Parser.init`.
+ * It does not have the query's text, so its methods for places in that text do not work.
  */
-export function makeQuery(Query, C, language, source, bytes) {
-  // If something else called Parser.init first, C is not the module.
-  if (!bytes || !C?._ts_query_new) return new Query(language, source);
+export function makeQuery(Query, C, language, bytes) {
   const compile = C._ts_query_new;
   C._ts_query_new = (address) => restore(C, address, bytes);
   try {
-    return new Query(language, source);
+    return new Query(language, "");
   } finally {
     C._ts_query_new = compile;
   }
@@ -128,16 +126,9 @@ export function makeQuery(Query, C, language, source, bytes) {
 
 // ---- In a wasm file ----
 
-// A custom section holds the size of a JSON header, the header, and the snapshots:
-//
-//   { layout: LAYOUT_VERSION, queries: { [kind]: { source: hash, size } } }
+// A custom section holds the size of a JSON header, the header, and the snapshots. The header is
+// the size of each snapshot by kind, in order.
 const SECTION = "forest.queries";
-
-function hash(text) {
-  let h = 0x811c9dc5;
-  for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 0x01000193);
-  return h >>> 0;
-}
 
 function leb(n) {
   const out = [];
@@ -145,24 +136,20 @@ function leb(n) {
   return Uint8Array.from([...out, n]);
 }
 
-/** Add snapshots to a wasm file. `queries` is `[kind, source, snapshot]`s. */
+/** Add snapshots to a wasm file. `queries` is `[kind, snapshot]`s. */
 export function addQueries(wasm, queries) {
   const encoder = new TextEncoder();
-  const header = { layout: LAYOUT_VERSION, queries: {} };
-  for (const [kind, source, bytes] of queries) header.queries[kind] = { source: hash(source), size: bytes.length };
+  const header = Object.fromEntries(queries.map(([kind, bytes]) => [kind, bytes.length]));
   const json = encoder.encode(JSON.stringify(header));
   const name = encoder.encode(SECTION);
   const size = new Uint8Array(4);
   new DataView(size.buffer).setUint32(0, json.length, true);
-  const content = concat([leb(name.length), name, size, json, ...queries.map(([, , bytes]) => bytes)]);
+  const content = concat([leb(name.length), name, size, json, ...queries.map(([, bytes]) => bytes)]);
   return concat([wasm, Uint8Array.of(0), leb(content.length), content]);
 }
 
-/**
- * The snapshots in a wasm file by kind, given the sources by kind. Those of other sources or for
- * another version of web-tree-sitter are left out.
- */
-export function readQueries(wasm, sources) {
+/** The snapshots in a wasm file, by kind. */
+export function readQueries(wasm) {
   const found = {};
   const decoder = new TextDecoder();
   let at = 8;
@@ -187,11 +174,10 @@ export function readQueries(wasm, sources) {
         at += 4;
         const header = JSON.parse(decoder.decode(wasm.subarray(at, at + headerSize)));
         at += headerSize;
-        if (header.layout !== LAYOUT_VERSION) return found;
-        for (const [kind, query] of Object.entries(header.queries)) {
+        for (const [kind, size] of Object.entries(header)) {
           // A copy, so as not to keep the whole file.
-          if (sources[kind] !== undefined && hash(sources[kind]) === query.source) found[kind] = wasm.slice(at, at + query.size);
-          at += query.size;
+          found[kind] = wasm.slice(at, at + size);
+          at += size;
         }
         return found;
       }

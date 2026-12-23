@@ -1,8 +1,7 @@
 // Builds the browser bundle into dist/:
 //
 //   forest.js            one classic <script>: web-tree-sitter, its runtime
-//                          wasm (inlined), every grammar's queries, and the
-//                          Forest API
+//                          wasm (inlined), and the Forest API
 //   tree-sitter-<lang>.wasm one per grammar, with its queries compiled,
 //                          fetched on first use
 //   forest.css           default highlight theme
@@ -33,7 +32,6 @@ type GrammarInfo = {
   scope: string;
   fileTypes: string[];
   injectionRegex?: string;
-  queries: Partial<Record<(typeof QUERY_KINDS)[number], string>>;
 };
 
 async function readQuery(dir: string, kind: string, file: string | string[] | undefined) {
@@ -87,7 +85,7 @@ for (const entry of (await readdir(languagesDir)).sort()) {
     console.log(`wasm      ${wasm}`);
     await $`${compiler} wasm ${join(grammarDir, "src/grammar.json")} ${join(dist, wasm)}`.quiet();
 
-    const queries: GrammarInfo["queries"] = {};
+    const queries: Record<string, string> = {};
     for (const kind of QUERY_KINDS) {
       const text = await readQuery(grammarDir, kind, grammar[kind]);
       if (text) queries[kind] = text;
@@ -98,7 +96,6 @@ for (const entry of (await readdir(languagesDir)).sort()) {
       scope: grammar.scope,
       fileTypes: grammar["file-types"] ?? [],
       injectionRegex: grammar["injection-regex"],
-      queries,
     };
 
     const examplesDir = join(grammarDir, "examples");

@@ -16,6 +16,7 @@ let baseURL =
 // web-tree-sitter's module. Parser.init fills it in.
 let runtime = null;
 let ready = null;
+const initParser = Parser.init.bind(Parser);
 function init() {
   runtime ??= {
     wasmBinary: Uint8Array.from(atob(RUNTIME_WASM), (c) => c.charCodeAt(0)),
@@ -23,13 +24,15 @@ function init() {
     // resolves its wasm URL against import.meta.url, which is gone here.
     locateFile: (path) => path,
   };
-  ready ??= Parser.init(runtime).catch((err) => {
+  ready ??= initParser(runtime).catch((err) => {
     ready = null;
     runtime = null;
     throw err;
   });
   return ready;
 }
+// The first call decides which module is used, and queries need `runtime` to be it.
+Parser.init = init;
 
 const escapeHTML = (s) => s.replace(/[&<>"]/g, (c) => `&${{ "&": "amp", "<": "lt", ">": "gt", '"': "quot" }[c]};`);
 
@@ -208,7 +211,6 @@ function offsetRange(range, offset) {
 class Grammar {
   #parser;
   #queries = new Map();
-  #info;
   #compiled;
 
   constructor(name, language, info, compiled) {
@@ -219,15 +221,18 @@ class Grammar {
     this.language = language;
     this.#parser = new Parser();
     this.#parser.setLanguage(language);
-    this.#info = info;
     this.#compiled = compiled;
   }
 
-  /** The compiled query of the given kind ("highlights", "locals", ...), or null. */
+  /**
+   * The query of the given kind ("highlights", "locals", ...), or null. It was compiled when the
+   * package was built and does not have its text, so startIndexForPattern, endIndexForPattern and
+   * isPatternGuaranteedAtStep do not work.
+   */
   query(kind) {
     if (!this.#queries.has(kind)) {
-      const source = this.#info.queries[kind];
-      this.#queries.set(kind, source ? makeQuery(Query, runtime, this.language, source, this.#compiled[kind]) : null);
+      const bytes = this.#compiled[kind];
+      this.#queries.set(kind, bytes ? makeQuery(Query, runtime, this.language, bytes) : null);
     }
     return this.#queries.get(kind);
   }
@@ -287,7 +292,7 @@ class Grammar {
    * highlights() and highlightHTML() can use them. Resolves to this grammar.
    */
   async loadInjections(source, tree, depth = 0) {
-    if (depth >= MAX_INJECTION_DEPTH || !this.#info.queries.injections) return this;
+    if (depth >= MAX_INJECTION_DEPTH || !this.#compiled.injections) return this;
     const ownTree = !tree;
     tree ??= this.parse(source);
     try {
@@ -400,7 +405,7 @@ function load(name) {
       if (!response.ok) throw new Error(`forest: ${info.wasm}: HTTP ${response.status}`);
       const wasm = new Uint8Array(await response.arrayBuffer());
       const language = await Language.load(wasm);
-      const grammar = new Grammar(name, language, info, readQueries(wasm, info.queries));
+      const grammar = new Grammar(name, language, info, readQueries(wasm));
       loaded.set(name, grammar);
       return grammar;
     })();

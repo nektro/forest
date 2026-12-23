@@ -138,8 +138,7 @@ bun run serve
 The build has no per-language code. It picks up every `languages/*/tree-sitter.json` and, for each grammar in it:
 
 - builds `tree-sitter-<name>.wasm` from `src/grammar.json` with [compiler](compiler)
-- bundles its queries: the paths `tree-sitter.json` lists, or else `queries/<kind>.scm` if it exists
-- compiles those queries and stores the result in the `.wasm`, so that pages do not have to
+- compiles its queries into the `.wasm`: the paths `tree-sitter.json` lists, or else `queries/<kind>.scm` if it exists
 - takes `title`, `scope` and `file-types` for `Forest.languageForFile`
 - puts every file in `examples/` on the demo page
 
