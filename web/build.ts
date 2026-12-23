@@ -11,8 +11,9 @@
 // is picked up; per grammar, queries come from the paths it lists, falling
 // back to queries/<kind>.scm, and files in examples/ feed the demo page.
 //
-// The wasm is made from each src/grammar.json by compiler/, this repository's
-// port of tree-sitter.
+// Each src/grammar.json is brought up to date with its grammar.js by the
+// tree-sitter CLI. The wasm is then made from it by compiler/, this
+// repository's port of tree-sitter.
 //
 // Usage: bun web/build.ts
 
@@ -24,6 +25,7 @@ import { precompile } from "./precompile";
 
 const root = join(import.meta.dir, "..");
 const dist = join(root, "dist");
+const treeSitter = join(root, "node_modules/tree-sitter-cli/tree-sitter");
 const QUERY_KINDS = ["highlights", "injections", "locals", "tags", "folds"] as const;
 
 type GrammarInfo = {
@@ -81,6 +83,8 @@ for (const entry of (await readdir(languagesDir)).sort()) {
 
   for (const grammar of config.grammars) {
     const grammarDir = join(dir, grammar.path ?? ".");
+    console.log(`generate  ${grammar.name}`);
+    await $`${treeSitter} generate --no-parser --js-runtime bun`.cwd(grammarDir).quiet();
     const wasm = `tree-sitter-${grammar.name}.wasm`;
     console.log(`wasm      ${wasm}`);
     await $`${compiler} wasm ${join(grammarDir, "src/grammar.json")} ${join(dist, wasm)}`.quiet();
