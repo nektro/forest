@@ -1,0 +1,218 @@
+================================================================================
+Numbers
+================================================================================
+<?php
+[0, 10, 1_000, 0x1F, 0b1_0, 017, 0o17, 0_7, 1.5, 1., .5, 1e3, 1.5E-3, 1_0.2_5];
+
+--------------------------------------------------------------------------------
+
+(program
+  (php_tag)
+  (expression_statement
+    (array_creation_expression
+      (array_element_initializer
+        value: (integer))
+      (array_element_initializer
+        value: (integer))
+      (array_element_initializer
+        value: (integer))
+      (array_element_initializer
+        value: (integer))
+      (array_element_initializer
+        value: (integer))
+      (array_element_initializer
+        value: (integer))
+      (array_element_initializer
+        value: (integer))
+      (array_element_initializer
+        value: (integer))
+      (array_element_initializer
+        value: (float))
+      (array_element_initializer
+        value: (float))
+      (array_element_initializer
+        value: (float))
+      (array_element_initializer
+        value: (float))
+      (array_element_initializer
+        value: (float))
+      (array_element_initializer
+        value: (float)))))
+
+================================================================================
+Single-quoted strings
+================================================================================
+<?php
+['', 'a\'b\\', b'x', 'two
+lines # // /*'];
+
+--------------------------------------------------------------------------------
+
+(program
+  (php_tag)
+  (expression_statement
+    (array_creation_expression
+      (array_element_initializer
+        value: (string))
+      (array_element_initializer
+        value: (string))
+      (array_element_initializer
+        value: (string))
+      (array_element_initializer
+        value: (string)))))
+
+================================================================================
+Interpolation
+================================================================================
+<?php
+"$a $a[0] $a[-1] $a[key] $a[$i] $a->b->c $a?->b";
+"{$a} {$a['b']} {$a->b()->c[0]} {$a::$b} ${a} ${a['b']}";
+"# {$a} // {$b} /* {$c}";
+"  // {$a}
+  # {$a}";
+"\n\x41\u{1F600}\101 \q \$a $ $1 {a} { $a} {";
+`ls $dir -l`;
+
+--------------------------------------------------------------------------------
+
+(program
+  (php_tag)
+  (expression_statement
+    (encapsed_string
+      (variable_name)
+      (string_content)
+      (subscript_expression
+        object: (variable_name)
+        index: (integer))
+      (string_content)
+      (subscript_expression
+        object: (variable_name)
+        index: (integer))
+      (string_content)
+      (subscript_expression
+        object: (variable_name)
+        index: (name))
+      (string_content)
+      (subscript_expression
+        object: (variable_name)
+        index: (variable_name))
+      (string_content)
+      (member_access_expression
+        object: (variable_name)
+        name: (name))
+      (string_content)
+      (nullsafe_member_access_expression
+        object: (variable_name)
+        name: (name))))
+  (expression_statement
+    (encapsed_string
+      (complex_interpolation
+        (variable_name))
+      (string_content)
+      (complex_interpolation
+        (subscript_expression
+          object: (variable_name)
+          index: (string)))
+      (string_content)
+      (complex_interpolation
+        (subscript_expression
+          object: (member_access_expression
+            object: (member_call_expression
+              object: (variable_name)
+              name: (name)
+              arguments: (arguments))
+            name: (name))
+          index: (integer)))
+      (string_content)
+      (complex_interpolation
+        (scoped_property_access_expression
+          scope: (variable_name)
+          name: (variable_name)))
+      (string_content)
+      (dynamic_variable_name
+        (name))
+      (string_content)
+      (dynamic_variable_name
+        (subscript_expression
+          object: (name)
+          index: (string)))))
+  (expression_statement
+    (encapsed_string
+      (string_content)
+      (string_content)
+      (complex_interpolation
+        (variable_name))
+      (string_content)
+      (string_content)
+      (string_content)
+      (string_content)
+      (complex_interpolation
+        (variable_name))
+      (string_content)
+      (string_content)
+      (string_content)
+      (complex_interpolation
+        (variable_name))))
+  (expression_statement
+    (encapsed_string
+      (string_content)
+      (string_content)
+      (string_content)
+      (string_content)
+      (complex_interpolation
+        (variable_name))
+      (string_content)
+      (string_content)
+      (string_content)
+      (complex_interpolation
+        (variable_name))))
+  (expression_statement
+    (encapsed_string
+      (escape_sequence)
+      (escape_sequence)
+      (escape_sequence)
+      (escape_sequence)
+      (string_content)
+      (string_content)
+      (string_content)
+      (escape_sequence)
+      (string_content)
+      (string_content)
+      (string_content)
+      (string_content)
+      (string_content)
+      (variable_name)
+      (string_content)
+      (string_content)))
+  (expression_statement
+    (shell_command_expression
+      (string_content)
+      (variable_name)
+      (string_content)
+      (string_content))))
+
+================================================================================
+Casts
+================================================================================
+<?php
+(int) $a; ( string ) $b; (ARRAY) $c; (foo);
+
+--------------------------------------------------------------------------------
+
+(program
+  (php_tag)
+  (expression_statement
+    (cast_expression
+      type: (cast_type)
+      value: (variable_name)))
+  (expression_statement
+    (cast_expression
+      type: (cast_type)
+      value: (variable_name)))
+  (expression_statement
+    (cast_expression
+      type: (cast_type)
+      value: (variable_name)))
+  (expression_statement
+    (parenthesized_expression
+      (name))))

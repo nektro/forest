@@ -1,0 +1,428 @@
+================================================================================
+Functions
+================================================================================
+<?php
+function f() {}
+function &g(int $a, ?A $b = null, string|int &$c = 'x', \D ...$d): static {}
+#[Pure, A\B(1, x: 2)]
+#[C]
+function h(#[S] $a, (A&B)|null $b, A&B $c, A & $d, A&B&C &...$e): array|false {}
+
+--------------------------------------------------------------------------------
+
+(program
+  (php_tag)
+  (function_definition
+    name: (name)
+    parameters: (formal_parameters)
+    body: (compound_statement))
+  (function_definition
+    reference_modifier: (reference_modifier)
+    name: (name)
+    parameters: (formal_parameters
+      (simple_parameter
+        type: (named_type
+          (name))
+        name: (variable_name))
+      (simple_parameter
+        type: (optional_type
+          (named_type
+            (name)))
+        name: (variable_name)
+        default_value: (null))
+      (simple_parameter
+        type: (union_type
+          (named_type
+            (name))
+          (named_type
+            (name)))
+        reference_modifier: (reference_modifier)
+        name: (variable_name)
+        default_value: (string))
+      (variadic_parameter
+        type: (named_type
+          (qualified_name
+            prefix: (namespace_name)
+            (name)))
+        name: (variable_name)))
+    return_type: (primitive_type)
+    body: (compound_statement))
+  (function_definition
+    attributes: (attribute_list
+      (attribute_group
+        (attribute
+          name: (name))
+        (attribute
+          name: (qualified_name
+            prefix: (namespace_name)
+            (name))
+          arguments: (arguments
+            (argument
+              (integer))
+            (argument
+              name: (name)
+              (integer)))))
+      (attribute_group
+        (attribute
+          name: (name))))
+    name: (name)
+    parameters: (formal_parameters
+      (simple_parameter
+        attributes: (attribute_list
+          (attribute_group
+            (attribute
+              name: (name))))
+        name: (variable_name))
+      (simple_parameter
+        type: (union_type
+          (intersection_type
+            (named_type
+              (name))
+            (named_type
+              (name)))
+          (primitive_type))
+        name: (variable_name))
+      (simple_parameter
+        type: (intersection_type
+          (named_type
+            (name))
+          (named_type
+            (name)))
+        name: (variable_name))
+      (simple_parameter
+        type: (named_type
+          (name))
+        reference_modifier: (reference_modifier)
+        name: (variable_name))
+      (variadic_parameter
+        type: (intersection_type
+          (intersection_type
+            (named_type
+              (name))
+            (named_type
+              (name)))
+          (named_type
+            (name)))
+        reference_modifier: (reference_modifier)
+        name: (variable_name)))
+    return_type: (union_type
+      (primitive_type)
+      (primitive_type))
+    body: (compound_statement)))
+
+================================================================================
+Classes
+================================================================================
+<?php
+abstract class A extends \B implements C, D\E {
+  use F, G\H;
+  use I, J { I::a insteadof J; J::b as protected c; d as private; e as list; exit as f; }
+  const A = 1, B = self::A;
+  final protected const int C = 2;
+  const STATIC = 3;
+  var $a;
+  private static ?array $b = [], $c;
+  public readonly string $d;
+  public function __construct(private readonly int $x = 1, protected ?B $y = null) {}
+  abstract protected function f(): void;
+  final public static function &list(self $a): static { return new static; }
+}
+final readonly class B {}
+
+--------------------------------------------------------------------------------
+
+(program
+  (php_tag)
+  (class_declaration
+    (abstract_modifier)
+    name: (name)
+    base: (base_clause
+      (qualified_name
+        prefix: (namespace_name)
+        (name)))
+    interfaces: (class_interface_clause
+      (name)
+      (qualified_name
+        prefix: (namespace_name)
+        (name)))
+    body: (declaration_list
+      (use_declaration
+        (name)
+        (qualified_name
+          prefix: (namespace_name)
+          (name)))
+      (use_declaration
+        (name)
+        (name)
+        body: (use_list
+          (use_instead_of_clause
+            (class_constant_access_expression
+              scope: (name)
+              name: (name))
+            (name))
+          (use_as_clause
+            (class_constant_access_expression
+              scope: (name)
+              name: (name))
+            (visibility_modifier)
+            (name))
+          (use_as_clause
+            (name)
+            (visibility_modifier))
+          (use_as_clause
+            (name)
+            (name))
+          (use_as_clause
+            (name)
+            (name))))
+      (const_declaration
+        (const_element
+          name: (name)
+          value: (integer))
+        (const_element
+          name: (name)
+          value: (class_constant_access_expression
+            scope: (name)
+            name: (name))))
+      (const_declaration
+        (final_modifier)
+        (visibility_modifier)
+        type: (named_type
+          (name))
+        (const_element
+          name: (name)
+          value: (integer)))
+      (const_declaration
+        (const_element
+          value: (integer)))
+      (property_declaration
+        (var_modifier)
+        (property_element
+          name: (variable_name)))
+      (property_declaration
+        (visibility_modifier)
+        (static_modifier)
+        type: (optional_type
+          (primitive_type))
+        (property_element
+          name: (variable_name)
+          default_value: (array_creation_expression))
+        (property_element
+          name: (variable_name)))
+      (property_declaration
+        (visibility_modifier)
+        (readonly_modifier)
+        type: (named_type
+          (name))
+        (property_element
+          name: (variable_name)))
+      (method_declaration
+        (visibility_modifier)
+        name: (name)
+        parameters: (formal_parameters
+          (property_promotion_parameter
+            (visibility_modifier)
+            (readonly_modifier)
+            type: (named_type
+              (name))
+            name: (variable_name)
+            default_value: (integer))
+          (property_promotion_parameter
+            (visibility_modifier)
+            type: (optional_type
+              (named_type
+                (name)))
+            name: (variable_name)
+            default_value: (null)))
+        body: (compound_statement))
+      (method_declaration
+        (abstract_modifier)
+        (visibility_modifier)
+        name: (name)
+        parameters: (formal_parameters)
+        return_type: (named_type
+          (name)))
+      (method_declaration
+        (final_modifier)
+        (visibility_modifier)
+        (static_modifier)
+        reference_modifier: (reference_modifier)
+        name: (name)
+        parameters: (formal_parameters
+          (simple_parameter
+            type: (named_type
+              (name))
+            name: (variable_name)))
+        return_type: (primitive_type)
+        body: (compound_statement
+          (return_statement
+            (object_creation_expression
+              class: (relative_scope)))))))
+  (class_declaration
+    (final_modifier)
+    (readonly_modifier)
+    name: (name)
+    body: (declaration_list)))
+
+================================================================================
+Property hooks and asymmetric visibility
+================================================================================
+<?php
+class A {
+  public private(set) string $a = 'x';
+  public string $b { get => $this->b . 'x'; set(string $v) { $this->b = $v; } }
+  abstract public int $c { &get; final set; }
+}
+
+--------------------------------------------------------------------------------
+
+(program
+  (php_tag)
+  (class_declaration
+    name: (name)
+    body: (declaration_list
+      (property_declaration
+        (visibility_modifier)
+        (visibility_modifier)
+        type: (named_type
+          (name))
+        (property_element
+          name: (variable_name)
+          default_value: (string)))
+      (property_declaration
+        (visibility_modifier)
+        type: (named_type
+          (name))
+        (property_element
+          name: (variable_name))
+        hooks: (property_hook_list
+          (property_hook
+            name: (name)
+            body: (binary_expression
+              left: (member_access_expression
+                object: (variable_name)
+                name: (name))
+              right: (string)))
+          (property_hook
+            name: (name)
+            parameters: (formal_parameters
+              (simple_parameter
+                type: (named_type
+                  (name))
+                name: (variable_name)))
+            body: (compound_statement
+              (expression_statement
+                (assignment_expression
+                  left: (member_access_expression
+                    object: (variable_name)
+                    name: (name))
+                  right: (variable_name)))))))
+      (property_declaration
+        (abstract_modifier)
+        (visibility_modifier)
+        type: (named_type
+          (name))
+        (property_element
+          name: (variable_name))
+        hooks: (property_hook_list
+          (property_hook
+            reference_modifier: (reference_modifier)
+            name: (name))
+          (property_hook
+            (final_modifier)
+            name: (name)))))))
+
+================================================================================
+Interfaces, traits and enums
+================================================================================
+<?php
+interface A extends B, C { const X = 1; public function f(int $a); }
+trait T { private $a; }
+enum E { case A; #[X] case Default; }
+enum S: string implements I {
+  case A = 'a';
+  const B = self::A;
+  public static function f(): self { return self::A; }
+}
+Enum::from(1);
+enum(1);
+
+--------------------------------------------------------------------------------
+
+(program
+  (php_tag)
+  (interface_declaration
+    name: (name)
+    base: (base_clause
+      (name)
+      (name))
+    body: (declaration_list
+      (const_declaration
+        (const_element
+          name: (name)
+          value: (integer)))
+      (method_declaration
+        (visibility_modifier)
+        name: (name)
+        parameters: (formal_parameters
+          (simple_parameter
+            type: (named_type
+              (name))
+            name: (variable_name))))))
+  (trait_declaration
+    name: (name)
+    body: (declaration_list
+      (property_declaration
+        (visibility_modifier)
+        (property_element
+          name: (variable_name)))))
+  (enum_declaration
+    name: (name)
+    body: (declaration_list
+      (enum_case
+        name: (name))
+      (enum_case
+        attributes: (attribute_list
+          (attribute_group
+            (attribute
+              name: (name))))
+        name: (name))))
+  (enum_declaration
+    name: (name)
+    backing_type: (named_type
+      (name))
+    interfaces: (class_interface_clause
+      (name))
+    body: (declaration_list
+      (enum_case
+        name: (name)
+        value: (string))
+      (const_declaration
+        (const_element
+          name: (name)
+          value: (class_constant_access_expression
+            scope: (name)
+            name: (name))))
+      (method_declaration
+        (visibility_modifier)
+        (static_modifier)
+        name: (name)
+        parameters: (formal_parameters)
+        return_type: (named_type
+          (name))
+        body: (compound_statement
+          (return_statement
+            (class_constant_access_expression
+              scope: (name)
+              name: (name)))))))
+  (expression_statement
+    (scoped_call_expression
+      name: (name)
+      arguments: (arguments
+        (argument
+          (integer)))))
+  (expression_statement
+    (function_call_expression
+      arguments: (arguments
+        (argument
+          (integer))))))

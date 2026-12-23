@@ -1,0 +1,717 @@
+================================================================================
+Precedence
+================================================================================
+<?php
+$a = $b + $c * $d ** -$e ** $f;
+$a . $b + $c << 1 . $d;
+!$a instanceof B && $c || !$d == $e;
+$a = $b or $c and $d;
+!$a = f();
+$a && $b = $c;
+$a ?? $b ?? $c ? $d : $e;
+$a ?: $b;
+-$a ** 2;
+(int) $a->b + 1;
+@$a['x'] ?: null;
+$a |> f(...) |> trim(...) . 'x';
+include 'a' . 'b' or die;
+
+--------------------------------------------------------------------------------
+
+(program
+  (php_tag)
+  (expression_statement
+    (assignment_expression
+      left: (variable_name)
+      right: (binary_expression
+        left: (variable_name)
+        right: (binary_expression
+          left: (variable_name)
+          right: (binary_expression
+            left: (variable_name)
+            right: (unary_op_expression
+              argument: (binary_expression
+                left: (variable_name)
+                right: (variable_name))))))))
+  (expression_statement
+    (binary_expression
+      left: (binary_expression
+        left: (variable_name)
+        right: (binary_expression
+          left: (binary_expression
+            left: (variable_name)
+            right: (variable_name))
+          right: (integer)))
+      right: (variable_name)))
+  (expression_statement
+    (binary_expression
+      left: (binary_expression
+        left: (unary_op_expression
+          argument: (binary_expression
+            left: (variable_name)
+            right: (name)))
+        right: (variable_name))
+      right: (binary_expression
+        left: (unary_op_expression
+          argument: (variable_name))
+        right: (variable_name))))
+  (expression_statement
+    (binary_expression
+      left: (assignment_expression
+        left: (variable_name)
+        right: (variable_name))
+      right: (binary_expression
+        left: (variable_name)
+        right: (variable_name))))
+  (expression_statement
+    (unary_op_expression
+      argument: (assignment_expression
+        left: (variable_name)
+        right: (function_call_expression
+          function: (name)
+          arguments: (arguments)))))
+  (expression_statement
+    (binary_expression
+      left: (variable_name)
+      right: (assignment_expression
+        left: (variable_name)
+        right: (variable_name))))
+  (expression_statement
+    (conditional_expression
+      condition: (binary_expression
+        left: (variable_name)
+        right: (binary_expression
+          left: (variable_name)
+          right: (variable_name)))
+      body: (variable_name)
+      alternative: (variable_name)))
+  (expression_statement
+    (conditional_expression
+      condition: (variable_name)
+      alternative: (variable_name)))
+  (expression_statement
+    (unary_op_expression
+      argument: (binary_expression
+        left: (variable_name)
+        right: (integer))))
+  (expression_statement
+    (binary_expression
+      left: (cast_expression
+        type: (cast_type)
+        value: (member_access_expression
+          object: (variable_name)
+          name: (name)))
+      right: (integer)))
+  (expression_statement
+    (conditional_expression
+      condition: (error_suppression_expression
+        (subscript_expression
+          object: (variable_name)
+          index: (string)))
+      alternative: (null)))
+  (expression_statement
+    (binary_expression
+      left: (binary_expression
+        left: (variable_name)
+        right: (function_call_expression
+          function: (name)
+          arguments: (arguments
+            (argument
+              (variadic_placeholder)))))
+      right: (binary_expression
+        left: (function_call_expression
+          function: (name)
+          arguments: (arguments
+            (argument
+              (variadic_placeholder))))
+        right: (string))))
+  (expression_statement
+    (include_expression
+      (binary_expression
+        left: (binary_expression
+          left: (string)
+          right: (string))
+        right: (exit_expression)))))
+
+================================================================================
+Assignment and destructuring
+================================================================================
+<?php
+$a ??= $b .= 'c';
+$a = &$b;
+[$a, , [$b, 'k' => $c]] = $d;
+list(, $a) = $b;
+['x' => $a->b, 'y' => $c[]] = $d;
+$a++ + --$b;
+
+--------------------------------------------------------------------------------
+
+(program
+  (php_tag)
+  (expression_statement
+    (augmented_assignment_expression
+      left: (variable_name)
+      right: (augmented_assignment_expression
+        left: (variable_name)
+        right: (string))))
+  (expression_statement
+    (reference_assignment_expression
+      left: (variable_name)
+      right: (variable_name)))
+  (expression_statement
+    (assignment_expression
+      left: (array_creation_expression
+        (array_element_initializer
+          value: (variable_name))
+        (array_element_initializer
+          value: (array_creation_expression
+            (array_element_initializer
+              value: (variable_name))
+            (array_element_initializer
+              key: (string)
+              value: (variable_name)))))
+      right: (variable_name)))
+  (expression_statement
+    (assignment_expression
+      left: (list_literal
+        (array_element_initializer
+          value: (variable_name)))
+      right: (variable_name)))
+  (expression_statement
+    (assignment_expression
+      left: (array_creation_expression
+        (array_element_initializer
+          key: (string)
+          value: (member_access_expression
+            object: (variable_name)
+            name: (name)))
+        (array_element_initializer
+          key: (string)
+          value: (subscript_expression
+            object: (variable_name))))
+      right: (variable_name)))
+  (expression_statement
+    (binary_expression
+      left: (update_expression
+        argument: (variable_name))
+      right: (update_expression
+        argument: (variable_name)))))
+
+================================================================================
+Calls and members
+================================================================================
+<?php
+f(1, ...$a, b: 2, array: 3,);
+f(...);
+f(?, 1, c: ?, ...);
+$a->b()->c?->d?->e()['f'][0];
+$a->$b->{'c' . $d}($e);
+$a->class->list();
+A::B; A::class; A::$b; A::$b(); A::c(); A::{$d}; A::new();
+static::f(); self::$x['y']; parent::__construct(); $a::B;
+\A\B\f(namespace\C); (fn() => 1)(); 'strlen'('a'); [$a, 'b']();
+$$a; ${'a' . 'b'}; $$a['b'];
+
+--------------------------------------------------------------------------------
+
+(program
+  (php_tag)
+  (expression_statement
+    (function_call_expression
+      function: (name)
+      arguments: (arguments
+        (argument
+          (integer))
+        (argument
+          (variadic_unpacking)
+          (variable_name))
+        (argument
+          name: (name)
+          (integer))
+        (argument
+          name: (name)
+          (integer)))))
+  (expression_statement
+    (function_call_expression
+      function: (name)
+      arguments: (arguments
+        (argument
+          (variadic_placeholder)))))
+  (expression_statement
+    (function_call_expression
+      function: (name)
+      arguments: (arguments
+        (argument
+          (argument_placeholder))
+        (argument
+          (integer))
+        (argument
+          name: (name)
+          (argument_placeholder))
+        (argument
+          (variadic_placeholder)))))
+  (expression_statement
+    (subscript_expression
+      object: (subscript_expression
+        object: (nullsafe_member_call_expression
+          object: (nullsafe_member_access_expression
+            object: (member_access_expression
+              object: (member_call_expression
+                object: (variable_name)
+                name: (name)
+                arguments: (arguments))
+              name: (name))
+            name: (name))
+          name: (name)
+          arguments: (arguments))
+        index: (string))
+      index: (integer)))
+  (expression_statement
+    (member_call_expression
+      object: (member_access_expression
+        object: (variable_name)
+        name: (variable_name))
+      name: (binary_expression
+        left: (string)
+        right: (variable_name))
+      arguments: (arguments
+        (argument
+          (variable_name)))))
+  (expression_statement
+    (member_call_expression
+      object: (member_access_expression
+        object: (variable_name)
+        name: (name))
+      name: (name)
+      arguments: (arguments)))
+  (expression_statement
+    (class_constant_access_expression
+      scope: (name)
+      name: (name)))
+  (expression_statement
+    (class_constant_access_expression
+      scope: (name)
+      name: (name)))
+  (expression_statement
+    (scoped_property_access_expression
+      scope: (name)
+      name: (variable_name)))
+  (expression_statement
+    (scoped_call_expression
+      scope: (name)
+      name: (variable_name)
+      arguments: (arguments)))
+  (expression_statement
+    (scoped_call_expression
+      scope: (name)
+      name: (name)
+      arguments: (arguments)))
+  (expression_statement
+    (class_constant_access_expression
+      scope: (name)
+      name: (variable_name)))
+  (expression_statement
+    (scoped_call_expression
+      scope: (name)
+      name: (name)
+      arguments: (arguments)))
+  (expression_statement
+    (scoped_call_expression
+      scope: (relative_scope)
+      name: (name)
+      arguments: (arguments)))
+  (expression_statement
+    (subscript_expression
+      object: (scoped_property_access_expression
+        scope: (name)
+        name: (variable_name))
+      index: (string)))
+  (expression_statement
+    (scoped_call_expression
+      scope: (name)
+      name: (name)
+      arguments: (arguments)))
+  (expression_statement
+    (class_constant_access_expression
+      scope: (variable_name)
+      name: (name)))
+  (expression_statement
+    (function_call_expression
+      function: (qualified_name
+        prefix: (namespace_name)
+        (name))
+      arguments: (arguments
+        (argument
+          (qualified_name
+            prefix: (namespace_name)
+            (name))))))
+  (expression_statement
+    (function_call_expression
+      function: (parenthesized_expression
+        (arrow_function
+          parameters: (formal_parameters)
+          body: (integer)))
+      arguments: (arguments)))
+  (expression_statement
+    (function_call_expression
+      function: (string)
+      arguments: (arguments
+        (argument
+          (string)))))
+  (expression_statement
+    (function_call_expression
+      function: (array_creation_expression
+        (array_element_initializer
+          value: (variable_name))
+        (array_element_initializer
+          value: (string)))
+      arguments: (arguments)))
+  (expression_statement
+    (dynamic_variable_name
+      (variable_name)))
+  (expression_statement
+    (dynamic_variable_name
+      (binary_expression
+        left: (string)
+        right: (string))))
+  (expression_statement
+    (subscript_expression
+      object: (dynamic_variable_name
+        (variable_name))
+      index: (string))))
+
+================================================================================
+new and clone
+================================================================================
+<?php
+new A; new A(1); new \A\B(x: 1); new static; new self();
+new $a; new $a->b['c'](1); new A::$b; new ($a . 'b')(2);
+new A()->b();
+new class(1) extends B implements C { public $d; };
+new #[A] readonly class {};
+clone $a->b;
+clone($a);
+clone($a, ['b' => 1]);
+
+--------------------------------------------------------------------------------
+
+(program
+  (php_tag)
+  (expression_statement
+    (object_creation_expression
+      class: (name)))
+  (expression_statement
+    (object_creation_expression
+      class: (name)
+      arguments: (arguments
+        (argument
+          (integer)))))
+  (expression_statement
+    (object_creation_expression
+      class: (qualified_name
+        prefix: (namespace_name)
+        (name))
+      arguments: (arguments
+        (argument
+          name: (name)
+          (integer)))))
+  (expression_statement
+    (object_creation_expression
+      class: (relative_scope)))
+  (expression_statement
+    (object_creation_expression
+      class: (name)
+      arguments: (arguments)))
+  (expression_statement
+    (object_creation_expression
+      class: (variable_name)))
+  (expression_statement
+    (object_creation_expression
+      class: (subscript_expression
+        object: (member_access_expression
+          object: (variable_name)
+          name: (name))
+        index: (string))
+      arguments: (arguments
+        (argument
+          (integer)))))
+  (expression_statement
+    (object_creation_expression
+      class: (scoped_property_access_expression
+        scope: (name)
+        name: (variable_name))))
+  (expression_statement
+    (object_creation_expression
+      class: (parenthesized_expression
+        (binary_expression
+          left: (variable_name)
+          right: (string)))
+      arguments: (arguments
+        (argument
+          (integer)))))
+  (expression_statement
+    (member_call_expression
+      object: (object_creation_expression
+        class: (name)
+        arguments: (arguments))
+      name: (name)
+      arguments: (arguments)))
+  (expression_statement
+    (object_creation_expression
+      arguments: (arguments
+        (argument
+          (integer)))
+      base: (base_clause
+        (name))
+      interfaces: (class_interface_clause
+        (name))
+      body: (declaration_list
+        (property_declaration
+          (visibility_modifier)
+          (property_element
+            name: (variable_name))))))
+  (expression_statement
+    (object_creation_expression
+      attributes: (attribute_list
+        (attribute_group
+          (attribute
+            name: (name))))
+      (readonly_modifier)
+      body: (declaration_list)))
+  (expression_statement
+    (clone_expression
+      (member_access_expression
+        object: (variable_name)
+        name: (name))))
+  (expression_statement
+    (clone_expression
+      (parenthesized_expression
+        (variable_name))))
+  (expression_statement
+    (clone_expression
+      arguments: (arguments
+        (argument
+          (variable_name))
+        (argument
+          (array_creation_expression
+            (array_element_initializer
+              key: (string)
+              value: (integer))))))))
+
+================================================================================
+Functions as values
+================================================================================
+<?php
+$f = function ($a) use ($b, &$c): int { return $a; };
+$f = static function &() {};
+$f = fn(int $x): int => $x + $y;
+$f = static fn&(&$x) => fn() => $x or $y;
+$f = #[A] fn() => yield;
+
+--------------------------------------------------------------------------------
+
+(program
+  (php_tag)
+  (expression_statement
+    (assignment_expression
+      left: (variable_name)
+      right: (anonymous_function
+        parameters: (formal_parameters
+          (simple_parameter
+            name: (variable_name)))
+        (anonymous_function_use_clause
+          (variable_name)
+          (by_ref
+            (variable_name)))
+        return_type: (named_type
+          (name))
+        body: (compound_statement
+          (return_statement
+            (variable_name))))))
+  (expression_statement
+    (assignment_expression
+      left: (variable_name)
+      right: (anonymous_function
+        (static_modifier)
+        reference_modifier: (reference_modifier)
+        parameters: (formal_parameters)
+        body: (compound_statement))))
+  (expression_statement
+    (assignment_expression
+      left: (variable_name)
+      right: (arrow_function
+        parameters: (formal_parameters
+          (simple_parameter
+            type: (named_type
+              (name))
+            name: (variable_name)))
+        return_type: (named_type
+          (name))
+        body: (binary_expression
+          left: (variable_name)
+          right: (variable_name)))))
+  (expression_statement
+    (assignment_expression
+      left: (variable_name)
+      right: (arrow_function
+        (static_modifier)
+        reference_modifier: (reference_modifier)
+        parameters: (formal_parameters
+          (simple_parameter
+            reference_modifier: (reference_modifier)
+            name: (variable_name)))
+        body: (arrow_function
+          parameters: (formal_parameters)
+          body: (binary_expression
+            left: (variable_name)
+            right: (variable_name))))))
+  (expression_statement
+    (assignment_expression
+      left: (variable_name)
+      right: (arrow_function
+        attributes: (attribute_list
+          (attribute_group
+            (attribute
+              name: (name))))
+        parameters: (formal_parameters)
+        body: (yield_expression)))))
+
+================================================================================
+Arrays, match, yield, language constructs
+================================================================================
+<?php
+[]; [1, 'a' => 2, ...$b, &$c, 'd' => &$e,]; array(1, 'a' => array());
+$x = match (true) { $a, $b => 1, $c > 2 => throw $d, default => 3, };
+$x = yield; yield $a; yield $a => $b; yield from f();
+isset($a, $b['c']); empty($a); eval('1;'); exit; die('x'); exit(1);
+
+--------------------------------------------------------------------------------
+
+(program
+  (php_tag)
+  (expression_statement
+    (array_creation_expression))
+  (expression_statement
+    (array_creation_expression
+      (array_element_initializer
+        value: (integer))
+      (array_element_initializer
+        key: (string)
+        value: (integer))
+      (array_element_initializer
+        value: (variable_name))
+      (array_element_initializer
+        value: (by_ref
+          (variable_name)))
+      (array_element_initializer
+        key: (string)
+        value: (by_ref
+          (variable_name)))))
+  (expression_statement
+    (array_creation_expression
+      (array_element_initializer
+        value: (integer))
+      (array_element_initializer
+        key: (string)
+        value: (array_creation_expression))))
+  (expression_statement
+    (assignment_expression
+      left: (variable_name)
+      right: (match_expression
+        condition: (parenthesized_expression
+          (boolean))
+        body: (match_block
+          (match_conditional_expression
+            conditional_expressions: (match_condition_list
+              (variable_name)
+              (variable_name))
+            return_expression: (integer))
+          (match_conditional_expression
+            conditional_expressions: (match_condition_list
+              (binary_expression
+                left: (variable_name)
+                right: (integer)))
+            return_expression: (throw_expression
+              (variable_name)))
+          (match_default_expression
+            return_expression: (integer))))))
+  (expression_statement
+    (assignment_expression
+      left: (variable_name)
+      right: (yield_expression)))
+  (expression_statement
+    (yield_expression
+      (variable_name)))
+  (expression_statement
+    (yield_expression
+      key: (variable_name)
+      value: (variable_name)))
+  (expression_statement
+    (yield_expression
+      (function_call_expression
+        function: (name)
+        arguments: (arguments))))
+  (expression_statement
+    (isset_expression
+      (variable_name)
+      (subscript_expression
+        object: (variable_name)
+        index: (string))))
+  (expression_statement
+    (empty_expression
+      (variable_name)))
+  (expression_statement
+    (eval_expression
+      (string)))
+  (expression_statement
+    (exit_expression))
+  (expression_statement
+    (exit_expression
+      arguments: (arguments
+        (argument
+          (string)))))
+  (expression_statement
+    (exit_expression
+      arguments: (arguments
+        (argument
+          (integer))))))
+
+================================================================================
+Keywords in any case, and as names
+================================================================================
+<?php
+IF ($a INSTANCEOF B) { RETURN NULL; }
+$a = TRUE;
+$this->print = Foo::DEFAULT;
+foreach_(1);
+
+--------------------------------------------------------------------------------
+
+(program
+  (php_tag)
+  (if_statement
+    condition: (parenthesized_expression
+      (binary_expression
+        left: (variable_name)
+        right: (name)))
+    body: (compound_statement
+      (return_statement
+        (null))))
+  (expression_statement
+    (assignment_expression
+      left: (variable_name)
+      right: (boolean)))
+  (expression_statement
+    (assignment_expression
+      left: (member_access_expression
+        object: (variable_name)
+        name: (name))
+      right: (class_constant_access_expression
+        scope: (name)
+        name: (name))))
+  (expression_statement
+    (function_call_expression
+      function: (name)
+      arguments: (arguments
+        (argument
+          (integer))))))

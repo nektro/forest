@@ -1,0 +1,184 @@
+================================================================================
+Heredoc
+================================================================================
+<?php
+$a = <<<EOT
+Hello, $name[0]: {$a->b('c')}
+  EOTS # {$x} // {$y}
+
+$a\n
+EOT;
+
+--------------------------------------------------------------------------------
+
+(program
+  (php_tag)
+  (expression_statement
+    (assignment_expression
+      left: (variable_name)
+      right: (heredoc
+        (heredoc_start)
+        (heredoc_body
+          (string_content)
+          (string_content)
+          (subscript_expression
+            object: (variable_name)
+            index: (integer))
+          (string_content)
+          (complex_interpolation
+            (member_call_expression
+              object: (variable_name)
+              name: (name)
+              arguments: (arguments
+                (argument
+                  (string)))))
+          (string_content)
+          (string_content)
+          (string_content)
+          (string_content)
+          (string_content)
+          (complex_interpolation
+            (variable_name))
+          (string_content)
+          (string_content)
+          (string_content)
+          (string_content)
+          (complex_interpolation
+            (variable_name))
+          (string_content)
+          (string_content)
+          (variable_name)
+          (escape_sequence)
+          (string_content))
+        (heredoc_end)))))
+
+================================================================================
+Indented, with code after the end
+================================================================================
+<?php
+f(<<<"SQL"
+  SELECT, FROM
+  /* a */
+  SQL, <<<HTML
+  HTML . 'x');
+
+--------------------------------------------------------------------------------
+
+(program
+  (php_tag)
+  (expression_statement
+    (function_call_expression
+      function: (name)
+      arguments: (arguments
+        (argument
+          (heredoc
+            (heredoc_start)
+            (heredoc_body
+              (string_content)
+              (string_content)
+              (string_content)
+              (string_content)
+              (string_content)
+              (string_content))
+            (heredoc_end)))
+        (argument
+          (binary_expression
+            left: (heredoc
+              (heredoc_start)
+              (heredoc_end))
+            right: (string)))))))
+
+================================================================================
+Nowdoc
+================================================================================
+<?php
+f(<<<'EOT'
+$a {$b} \n /* 'x
+/* y
+# z
+
+EOF
+EOT);
+g();
+
+--------------------------------------------------------------------------------
+
+(program
+  (php_tag)
+  (expression_statement
+    (function_call_expression
+      function: (name)
+      arguments: (arguments
+        (argument
+          (nowdoc
+            (heredoc_start)
+            (nowdoc_body
+              (string_content)
+              (string_content)
+              (string_content)
+              (string_content)
+              (string_content)
+              (string_content)
+              (string_content)
+              (string_content)
+              (string_content)
+              (string_content)
+              (string_content)
+              (string_content))
+            (heredoc_end))))))
+  (expression_statement
+    (function_call_expression
+      function: (name)
+      arguments: (arguments))))
+
+================================================================================
+Delimiters that are not in HEREDOC_WORDS
+================================================================================
+<?php
+$a = <<<MY_WORD
+SELECT a, b
+FROM c;
+Hello
+MY_WORD;
+$a = <<<some_word
+foo bar.
+foo.bar
+foo: 1
+some_word;
+
+--------------------------------------------------------------------------------
+
+(program
+  (php_tag)
+  (expression_statement
+    (assignment_expression
+      left: (variable_name)
+      right: (heredoc
+        (heredoc_start)
+        (heredoc_body
+          (string_content)
+          (string_content)
+          (string_content)
+          (string_content)
+          (string_content)
+          (string_content)
+          (string_content)
+          (string_content))
+        (heredoc_end))))
+  (expression_statement
+    (assignment_expression
+      left: (variable_name)
+      right: (heredoc
+        (heredoc_start)
+        (heredoc_body
+          (string_content)
+          (string_content)
+          (string_content)
+          (string_content)
+          (string_content)
+          (string_content)
+          (string_content)
+          (string_content)
+          (string_content)
+          (string_content))
+        (heredoc_end)))))

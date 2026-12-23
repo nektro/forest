@@ -1,0 +1,363 @@
+================================================================================
+Conditionals
+================================================================================
+<?php
+if ($a) b(); elseif ($c) { d(); } else if ($e) f(); else ;
+if ($a) if ($b) c(); else d();
+
+--------------------------------------------------------------------------------
+
+(program
+  (php_tag)
+  (if_statement
+    condition: (parenthesized_expression
+      (variable_name))
+    body: (expression_statement
+      (function_call_expression
+        function: (name)
+        arguments: (arguments)))
+    alternative: (else_if_clause
+      condition: (parenthesized_expression
+        (variable_name))
+      body: (compound_statement
+        (expression_statement
+          (function_call_expression
+            function: (name)
+            arguments: (arguments)))))
+    alternative: (else_clause
+      body: (if_statement
+        condition: (parenthesized_expression
+          (variable_name))
+        body: (expression_statement
+          (function_call_expression
+            function: (name)
+            arguments: (arguments)))
+        alternative: (else_clause
+          body: (empty_statement)))))
+  (if_statement
+    condition: (parenthesized_expression
+      (variable_name))
+    body: (if_statement
+      condition: (parenthesized_expression
+        (variable_name))
+      body: (expression_statement
+        (function_call_expression
+          function: (name)
+          arguments: (arguments)))
+      alternative: (else_clause
+        body: (expression_statement
+          (function_call_expression
+            function: (name)
+            arguments: (arguments)))))))
+
+================================================================================
+Loops
+================================================================================
+<?php
+while (true) { break 2; }
+do $i++; while ($i < 10);
+for ($i = 0, $j = 1; $i < 3; $i++, $j--) continue;
+for (;;);
+for (;;): f(); endfor;
+foreach ($a as $v) {}
+foreach (f() as $k => &$v) {}
+foreach ($a as ['x' => $x, 'y' => list($y)]) {}
+
+--------------------------------------------------------------------------------
+
+(program
+  (php_tag)
+  (while_statement
+    condition: (parenthesized_expression
+      (boolean))
+    body: (compound_statement
+      (break_statement
+        (integer))))
+  (do_statement
+    body: (expression_statement
+      (update_expression
+        argument: (variable_name)))
+    condition: (parenthesized_expression
+      (binary_expression
+        left: (variable_name)
+        right: (integer))))
+  (for_statement
+    initialize: (sequence_expression
+      (assignment_expression
+        left: (variable_name)
+        right: (integer))
+      (assignment_expression
+        left: (variable_name)
+        right: (integer)))
+    condition: (sequence_expression
+      (binary_expression
+        left: (variable_name)
+        right: (integer)))
+    update: (sequence_expression
+      (update_expression
+        argument: (variable_name))
+      (update_expression
+        argument: (variable_name)))
+    body: (continue_statement))
+  (for_statement
+    body: (empty_statement))
+  (for_statement
+    body: (colon_block
+      (expression_statement
+        (function_call_expression
+          function: (name)
+          arguments: (arguments)))))
+  (foreach_statement
+    collection: (variable_name)
+    value: (variable_name)
+    body: (compound_statement))
+  (foreach_statement
+    collection: (function_call_expression
+      function: (name)
+      arguments: (arguments))
+    key: (variable_name)
+    value: (by_ref
+      (variable_name))
+    body: (compound_statement))
+  (foreach_statement
+    collection: (variable_name)
+    value: (array_creation_expression
+      (array_element_initializer
+        key: (string)
+        value: (variable_name))
+      (array_element_initializer
+        key: (string)
+        value: (list_literal
+          (array_element_initializer
+            value: (variable_name)))))
+    body: (compound_statement)))
+
+================================================================================
+Switch
+================================================================================
+<?php
+switch ($a) {
+  case 1:
+  case FOO: f(); break;
+  case 'a' . 'b'; g();
+  default:
+    return;
+}
+
+--------------------------------------------------------------------------------
+
+(program
+  (php_tag)
+  (switch_statement
+    condition: (parenthesized_expression
+      (variable_name))
+    body: (switch_block
+      (case_statement
+        value: (integer))
+      (case_statement
+        value: (name)
+        (expression_statement
+          (function_call_expression
+            function: (name)
+            arguments: (arguments)))
+        (break_statement))
+      (case_statement
+        value: (binary_expression
+          left: (string)
+          right: (string))
+        (expression_statement
+          (function_call_expression
+            function: (name)
+            arguments: (arguments))))
+      (default_statement
+        (return_statement)))))
+
+================================================================================
+Exceptions
+================================================================================
+<?php
+try {
+  throw new \Exception('a');
+} catch (A | \B\C $e) {
+} catch (D) {
+} finally {
+}
+$x = $y ?? throw new E;
+
+--------------------------------------------------------------------------------
+
+(program
+  (php_tag)
+  (try_statement
+    body: (compound_statement
+      (expression_statement
+        (throw_expression
+          (object_creation_expression
+            class: (qualified_name
+              prefix: (namespace_name)
+              (name))
+            arguments: (arguments
+              (argument
+                (string)))))))
+    (catch_clause
+      type: (type_list
+        (named_type
+          (name))
+        (named_type
+          (qualified_name
+            prefix: (namespace_name)
+            (name))))
+      name: (variable_name)
+      body: (compound_statement))
+    (catch_clause
+      type: (type_list
+        (named_type
+          (name)))
+      body: (compound_statement))
+    (finally_clause
+      body: (compound_statement)))
+  (expression_statement
+    (assignment_expression
+      left: (variable_name)
+      right: (binary_expression
+        left: (variable_name)
+        right: (throw_expression
+          (object_creation_expression
+            class: (name)))))))
+
+================================================================================
+Echo, print, unset, global, static, const, goto, declare
+================================================================================
+<?php
+declare(strict_types=1);
+declare(ticks=1) { f(); }
+echo 1, 'a';
+print 'a' . 'b';
+unset($a, $b['c'],);
+global $a, $$b;
+static $a, $b = 1;
+const A = 1, B = A + 1;
+end:
+goto end;
+return 1;
+
+--------------------------------------------------------------------------------
+
+(program
+  (php_tag)
+  (declare_statement
+    (declare_directive
+      name: (name)
+      value: (integer))
+    body: (empty_statement))
+  (declare_statement
+    (declare_directive
+      name: (name)
+      value: (integer))
+    body: (compound_statement
+      (expression_statement
+        (function_call_expression
+          function: (name)
+          arguments: (arguments)))))
+  (echo_statement
+    (integer)
+    (string))
+  (expression_statement
+    (print_intrinsic
+      (binary_expression
+        left: (string)
+        right: (string))))
+  (unset_statement
+    (variable_name)
+    (subscript_expression
+      object: (variable_name)
+      index: (string)))
+  (global_declaration
+    (variable_name)
+    (dynamic_variable_name
+      (variable_name)))
+  (function_static_declaration
+    (static_variable_declaration
+      name: (variable_name))
+    (static_variable_declaration
+      name: (variable_name)
+      value: (integer)))
+  (const_declaration
+    (const_element
+      name: (name)
+      value: (integer))
+    (const_element
+      name: (name)
+      value: (binary_expression
+        left: (name)
+        right: (integer))))
+  (named_label_statement
+    label: (name))
+  (goto_statement
+    label: (name))
+  (return_statement
+    (integer)))
+
+================================================================================
+Namespaces
+================================================================================
+<?php
+namespace A\B;
+namespace C { }
+namespace { }
+use A;
+use A\B as C, \D\E;
+use function A\f;
+use const A\{B, C as D};
+use A\{function f, const G, H\I,};
+
+--------------------------------------------------------------------------------
+
+(program
+  (php_tag)
+  (namespace_definition
+    name: (qualified_name
+      prefix: (namespace_name)
+      (name)))
+  (namespace_definition
+    name: (name)
+    body: (compound_statement))
+  (namespace_definition
+    body: (compound_statement))
+  (namespace_use_declaration
+    (namespace_use_clause
+      name: (name)))
+  (namespace_use_declaration
+    (namespace_use_clause
+      name: (qualified_name
+        prefix: (namespace_name)
+        (name))
+      alias: (name))
+    (namespace_use_clause
+      name: (qualified_name
+        prefix: (namespace_name)
+        (name))))
+  (namespace_use_declaration
+    (namespace_use_clause
+      name: (qualified_name
+        prefix: (namespace_name)
+        (name))))
+  (namespace_use_declaration
+    prefix: (namespace_name)
+    body: (namespace_use_group
+      (namespace_use_clause
+        name: (name))
+      (namespace_use_clause
+        name: (name)
+        alias: (name))))
+  (namespace_use_declaration
+    prefix: (namespace_name)
+    body: (namespace_use_group
+      (namespace_use_clause
+        name: (name))
+      (namespace_use_clause
+        name: (name))
+      (namespace_use_clause
+        name: (qualified_name
+          prefix: (namespace_name)
+          (name))))))

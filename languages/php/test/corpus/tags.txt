@@ -1,0 +1,208 @@
+================================================================================
+Text only
+================================================================================
+<?xml version="1.0"?>
+<p>It's text, // not a comment</p>
+
+--------------------------------------------------------------------------------
+
+(program
+  (text))
+
+================================================================================
+Opening tag only
+================================================================================
+<?php
+
+--------------------------------------------------------------------------------
+
+(program
+  (php_tag))
+
+================================================================================
+Text around code
+================================================================================
+<!-- # --><h1><?= $title ?></h1>
+<?PHP echo 'a' ?>
+# text, and 'an unclosed quote
+<?php foo(); ?>
+</html>
+
+--------------------------------------------------------------------------------
+
+(program
+  (text)
+  (php_tag)
+  (expression_statement
+    (variable_name)
+    (text_interpolation
+      (text)
+      (php_tag)))
+  (echo_statement
+    (string)
+    (text_interpolation
+      (text)
+      (php_tag)))
+  (expression_statement
+    (function_call_expression
+      function: (name)
+      arguments: (arguments)))
+  (text_interpolation
+    (text)))
+
+================================================================================
+A tag right after <
+================================================================================
+<?php ?><<?= $tag ?> class="a"></<?php echo $tag; ?>>
+
+--------------------------------------------------------------------------------
+
+(program
+  (php_tag)
+  (text_interpolation
+    (text)
+    (php_tag))
+  (expression_statement
+    (variable_name)
+    (text_interpolation
+      (text)
+      (php_tag)))
+  (echo_statement
+    (variable_name))
+  (text_interpolation
+    (text)))
+
+================================================================================
+Alternative syntax
+================================================================================
+<?php if ($a): ?>
+  a
+<?php elseif ($b): ?>
+  b
+<?php else: ?>
+  c
+<?php endif ?>
+<?php foreach ($xs as $x): echo $x; endforeach; ?>
+<?php switch ($a): ?>
+<?php case 1: ?>
+  one
+<?php endswitch; ?>
+<?php while ($a): endwhile ?>
+
+--------------------------------------------------------------------------------
+
+(program
+  (php_tag)
+  (if_statement
+    condition: (parenthesized_expression
+      (variable_name))
+    body: (colon_block
+      (text_interpolation
+        (text)
+        (php_tag)))
+    alternative: (else_if_clause
+      condition: (parenthesized_expression
+        (variable_name))
+      body: (colon_block
+        (text_interpolation
+          (text)
+          (php_tag))))
+    alternative: (else_clause
+      body: (colon_block
+        (text_interpolation
+          (text)
+          (php_tag))))
+    (text_interpolation
+      (text)
+      (php_tag)))
+  (foreach_statement
+    collection: (variable_name)
+    value: (variable_name)
+    body: (colon_block
+      (echo_statement
+        (variable_name))))
+  (text_interpolation
+    (text)
+    (php_tag))
+  (switch_statement
+    condition: (parenthesized_expression
+      (variable_name))
+    body: (switch_block
+      (text_interpolation
+        (text)
+        (php_tag))
+      (case_statement
+        value: (integer)
+        (text_interpolation
+          (text)
+          (php_tag)))))
+  (text_interpolation
+    (text)
+    (php_tag))
+  (while_statement
+    condition: (parenthesized_expression
+      (variable_name))
+    body: (colon_block)
+    (text_interpolation
+      (text))))
+
+================================================================================
+Comments
+================================================================================
+<?php
+// a
+# b
+#
+/* c
+ * d */
+/** e */
+f(); // really??
+#[G] // attribute
+function h() {}
+// ends here ?> text # still text
+
+--------------------------------------------------------------------------------
+
+(program
+  (php_tag)
+  (comment)
+  (comment)
+  (comment)
+  (comment)
+  (comment)
+  (expression_statement
+    (function_call_expression
+      function: (name)
+      arguments: (arguments)))
+  (comment)
+  (function_definition
+    attributes: (attribute_list
+      (attribute_group
+        (attribute
+          name: (name))))
+    (comment)
+    name: (name)
+    parameters: (formal_parameters)
+    body: (compound_statement))
+  (comment)
+  (text_interpolation
+    (text)))
+
+================================================================================
+__halt_compiler
+================================================================================
+<?php
+f();
+__HALT_COMPILER();
+<?php this is 'data
+
+--------------------------------------------------------------------------------
+
+(program
+  (php_tag)
+  (expression_statement
+    (function_call_expression
+      function: (name)
+      arguments: (arguments)))
+  (halt_compiler
+    (text)))

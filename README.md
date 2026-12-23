@@ -34,6 +34,7 @@ The demo is at https://nektro.github.io/forest/.
 | Makefile (GNU make) | [languages/make](languages/make) | none |
 | Meson | [languages/meson](languages/meson) | none |
 | Nix | [languages/nix](languages/nix) | none |
+| PHP (8.5) | [languages/php](languages/php) | none |
 | Python (3.14) | [languages/python](languages/python) | none |
 | Ruby | [languages/ruby](languages/ruby) | none |
 | Rust | [languages/rust](languages/rust) | none |

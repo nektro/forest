@@ -1,0 +1,17 @@
+[
+  (compound_statement)
+  (colon_block)
+  (switch_block)
+  (match_block)
+  (declaration_list)
+  (property_hook_list)
+  (use_list)
+  (namespace_use_group)
+  (formal_parameters)
+  (arguments)
+  (array_creation_expression)
+  (attribute_list)
+  (heredoc)
+  (nowdoc)
+  (comment)
+] @fold
