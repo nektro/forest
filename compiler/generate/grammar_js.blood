@@ -1,0 +1,86 @@
+namespace ts.gen
+
+/// What upstream puts before `dsl.js`: where the grammar is, and the version this is a port of.
+const DSL_SETUP: str = "process.env.TREE_SITTER_GRAMMAR_PATH = (await import('node:path')).resolve(process.argv[1]); globalThis.TREE_SITTER_CLI_VERSION_MAJOR = 0; globalThis.TREE_SITTER_CLI_VERSION_MINOR = 27; globalThis.TREE_SITTER_CLI_VERSION_PATCH = 3;"
+
+/// Make a `grammar.json` from a `grammar.js`. As in upstream, a JavaScript runtime runs the
+/// grammar; here that is always Bun. Also returns what the grammar printed.
+pub fn evaluate_grammar(path: str) -> (str, str) needs { std.sys.Process } fails { GenError } {
+    let cmd = std.sys.command("bun")
+    std.sys.arg(mut cmd, "-e")
+    std.sys.arg(mut cmd, "$DSL_SETUP$DSL_JS")
+    std.sys.arg(mut cmd, path)
+    cmd.stderr = std.sys.Stream.Inherit
+    let output = std.sys.Process.run_status(cmd) catch {
+        std.sys.IoError { .. } => { fail GenError { message: "cannot run `bun`, which is needed to read $path" } }
+    }
+    if !(output.status is std.sys.Exit.Code { code: 0 }) { fail GenError { message: "cannot load $path" } }
+
+    // The grammar is the last line.
+    let lines = output.stdout.split("\n")
+    let last = lines.len() - 1
+    let json = pretty_json(lines[last]) catch {
+        ts.json.Bad { at, message } => { fail GenError { message: "$path: $message at byte $at of its JSON" } }
+    }
+    lines.truncate(last)
+    (json, joined(lines, "\n"))
+}
+
+/// Lay out the output of `JSON.stringify` over lines, the way serde_json does. Strings and numbers
+/// need no change, as both write them the same.
+fn pretty_json(text: str) -> str fails { ts.json.Bad } {
+    let _ = ts.json.parse(text)?
+    let b: [u8] = text
+    let out: Vec<u8> = []
+    let depth: u64 = 0
+    let quoted = false
+    let i: u64 = 0
+    while i < b.len() {
+        let c = b[i]
+        i += 1
+        if quoted {
+            out.push(c)
+            if c == '\\' {
+                out.push(b[i])
+                i += 1
+            } else if c == '"' {
+                quoted = false
+            }
+            continue
+        }
+        if c == '{' || c == '[' {
+            out.push(c)
+            if b[i] == '}' || b[i] == ']' {
+                out.push(b[i])
+                i += 1
+                continue
+            }
+            depth += 1
+            new_line(mut out, depth)
+        } else if c == '}' || c == ']' {
+            depth -= 1
+            new_line(mut out, depth)
+            out.push(c)
+        } else if c == ',' {
+            out.push(c)
+            new_line(mut out, depth)
+        } else if c == ':' {
+            out.push(c)
+            out.push(' ')
+        } else {
+            quoted = c == '"'
+            out.push(c)
+        }
+    }
+    out.to_str() catch { std.Malformed { .. } => { fail ts.json.Bad { at: 0, message: "invalid UTF-8" } } }
+}
+
+priv fn new_line(mut out: Vec<u8>, depth: u64) {
+    out.push('\n')
+    for _ in 0..depth * 2 { out.push(' ') }
+}
+
+test "json is laid out as serde_json does" {
+    let text = pretty_json(r#"{"a":[1,-2.5,{}],"b":[],"c":{"d,:[":"\"{\\"},"e":null}"#)?
+    assert text == "{\n  \"a\": [\n    1,\n    -2.5,\n    {}\n  ],\n  \"b\": [],\n  \"c\": {\n    \"d,:[\": \"\\\"{\\\\\"\n  },\n  \"e\": null\n}"
+}

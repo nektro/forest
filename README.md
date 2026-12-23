@@ -139,7 +139,7 @@ bun run serve
 
 The build has no per-language code. It picks up every `languages/*/tree-sitter.json` and, for each grammar in it:
 
-- regenerates `src/grammar.json` and `src/node-types.json` from `grammar.js` with the `tree-sitter` CLI, which `bun install` installs
+- regenerates `src/grammar.json` and `src/node-types.json` from `grammar.js` with [compiler](compiler)
 - builds `tree-sitter-<name>.wasm` from `src/grammar.json` with [compiler](compiler)
 - compiles its queries into the `.wasm`: the paths `tree-sitter.json` lists, or else `queries/<kind>.scm` if it exists
 - takes `title`, `scope` and `file-types` for `Forest.languageForFile`

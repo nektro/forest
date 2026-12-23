@@ -2,7 +2,8 @@
 
 [tree-sitter](https://github.com/tree-sitter/tree-sitter) 0.27, rewritten in
 [Blood](https://github.com/anomalyco/blood) from upstream's source. It has the parser generator and
-the runtime, and needs no C code: it can parse a language straight from its `grammar.json`.
+the runtime, and needs no C code: it can parse a language straight from its `grammar.json`. Only
+making that from a `grammar.js` needs [bun](https://bun.sh), to run the JavaScript.
 
 It does not use the `tree_sitter` package that comes with Blood.
 
@@ -16,7 +17,11 @@ blood build ts.main -o tree-sitter
 
 | Command | What it does |
 | --- | --- |
-| `./tree-sitter generate GRAMMAR.JSON OUT_DIR` | Write `parser.c`, `node-types.json` and `tree_sitter/*.h` |
+| `./tree-sitter generate GRAMMAR OUT_DIR` | Write all of the next five, from a `grammar.js`, or from a `grammar.json` (which it then does not write). The module is `tree-sitter-NAME.wasm` |
+| `./tree-sitter grammar GRAMMAR.JS OUT.JSON` | Write `grammar.json` |
+| `./tree-sitter node-types GRAMMAR.JSON OUT.JSON` | Write `node-types.json` |
+| `./tree-sitter parser GRAMMAR.JSON OUT.C` | Write `parser.c` |
+| `./tree-sitter headers OUT_DIR` | Write `tree_sitter/*.h`, which `parser.c` includes |
 | `./tree-sitter wasm GRAMMAR.JSON OUT.WASM` | Write a WebAssembly module for web-tree-sitter, without a C compiler |
 | `./tree-sitter parse GRAMMAR.JSON FILE...` | Print the trees of files, the way upstream does |
 | `./tree-sitter query GRAMMAR.JSON QUERY.SCM FILE...` | Print what a query finds. With no files, only check the query |
@@ -52,7 +57,7 @@ python3 script/test-languages.py
 ```
 
 The second uses `../languages` as a test suite: for each of them it compares the generated
-`node-types.json` with the one in the repository, runs all examples of `test/corpus`, and compiles
+`grammar.json` and `node-types.json` with the ones in the repository, runs all examples of `test/corpus`, and compiles
 all queries. It takes about 20 seconds.
 
 `upstream/compare.py` compares trees, nodes, cursors and queries with upstream's C runtime, on
@@ -73,7 +78,7 @@ bun upstream/compare-wasm.ts OURS_DIR CLANG_DIR json
 
 | Directory | Namespace | What |
 | --- | --- | --- |
-| `generate/` | `ts.gen` | From `grammar.json` to tables, and from tables to C (`render.blood`) or to a language in memory (`language.blood`), and from that to WebAssembly (`wasm.blood`) |
+| `generate/` | `ts.gen` | From `grammar.js` to `grammar.json` (`grammar_js.blood`), from that to tables, and from tables to C (`render.blood`) or to a language in memory (`language.blood`), and from that to WebAssembly (`wasm.blood`) |
 | `runtime/` | `ts.rt` | Lexer, parser, trees, cursors and queries |
 | `corpus/` | `ts.corpus` | Reading corpus files |
 | `upstream/` | `ts.probe` | Comparing with upstream |
@@ -92,8 +97,8 @@ about 85% smaller that way, or 44% when gzipped. It does not save memory.
 ## What is missing
 
 - **Incremental parsing.** Trees cannot be edited, and there is no `ts_tree_get_changed_ranges`.
-- **Running external scanners.** `generate` supports them, but the other commands refuse such a grammar. No language here has one.
-- **`grammar.js`.** The input is the `grammar.json` that `tree-sitter generate` or upstream's `dsl.js` makes from it.
+- **Running external scanners.** `parser` supports them, but the commands that make wasm or parse refuse such a grammar. No language here has one.
+- **JavaScript.** Like upstream, it runs a `grammar.js` with another program and upstream's `dsl.js`. That program is always bun; there is no `--js-runtime`, and no built-in QuickJS.
 - **Predicates.** `Query.predicates` returns them, but as in upstream's C library, `#eq?` and the like are up to the caller. The `query` command ignores them.
 - **Input other than UTF-8 in one piece.** No UTF-16, and no reading in chunks.
 - **Stopping early.** No timeouts, progress callbacks or going on with a stopped parse.

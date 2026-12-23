@@ -3,8 +3,8 @@
 
 Usage: python3 script/test-languages.py [LANGUAGE...]
 
-For each language it generates the parser from src/grammar.json and compares node-types.json
-with the one in the repository, parses all examples of test/corpus, and compiles all queries.
+For each language it generates the parser from grammar.js, compares grammar.json and
+node-types.json with the ones in the repository, parses all examples of test/corpus, and compiles all queries.
 """
 import os
 import subprocess
@@ -26,11 +26,12 @@ def check(ts, out, name):
     root = LANGUAGES / name
     grammar = root / "src/grammar.json"
     problems = []
-    r = run(ts, "generate", grammar, out / name)
+    r = run(ts, "generate", root / "grammar.js", out / name)
     if r.returncode != 0:
         return 0, 0, [r.stderr.strip()]
-    if (out / name / "node-types.json").read_bytes() != (root / "src/node-types.json").read_bytes():
-        problems.append("node-types.json is not the same")
+    for file in ("grammar.json", "node-types.json"):
+        if (out / name / file).read_bytes() != (root / "src" / file).read_bytes():
+            problems.append(f"{file} is not the same")
 
     queries = sorted((root / "queries").glob("*.scm"))
     r = run(ts, "test", grammar, root / "test/corpus", *queries)

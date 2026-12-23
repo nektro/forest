@@ -1,5 +1,6 @@
 This directory is a port of tree-sitter 0.27 (https://github.com/tree-sitter/tree-sitter): its
-parser generator and its runtime. The C headers in generate/headers.blood are copies.
+parser generator and its runtime. The C headers in generate/headers.blood
+and the script in generate/dsl.blood are copies.
 
 The MIT License (MIT)
 
