@@ -30,6 +30,7 @@ The demo is at https://nektro.github.io/forest/.
 | Justfile | [languages/just](languages/just) | none |
 | KDL (2.0, and 1.0) | [languages/kdl](languages/kdl) | none |
 | Kotlin | [languages/kotlin](languages/kotlin) | none |
+| Lean 4 | [languages/lean](languages/lean) | none |
 | Lua (5.1 to 5.5) | [languages/lua](languages/lua) | none |
 | Makefile (GNU make) | [languages/make](languages/make) | none |
 | Meson | [languages/meson](languages/meson) | none |

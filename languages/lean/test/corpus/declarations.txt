@@ -1,0 +1,325 @@
+================================================================================
+Definitions
+================================================================================
+def a := 1
+def b : Nat := 2
+abbrev c.d (n : Nat) {m} : Nat := n
+private noncomputable def e.{u} : Type u := f
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (declaration
+    (definition
+      name: (identifier)
+      body: (number)))
+  (declaration
+    (definition
+      name: (identifier)
+      type: (identifier)
+      body: (number)))
+  (declaration
+    (abbrev
+      name: (identifier)
+      (explicit_binder
+        (identifier)
+        type: (identifier))
+      (implicit_binder
+        (identifier))
+      type: (identifier)
+      body: (identifier)))
+  (declaration
+    (modifier)
+    (modifier)
+    (definition
+      name: (identifier)
+      name: (universe_parameters
+        (identifier))
+      type: (application
+        function: (sort)
+        argument: (identifier))
+      body: (identifier))))
+
+================================================================================
+Theorems, axioms, examples
+================================================================================
+theorem a (h : p) : p := h
+lemma b : p ∧ q := ⟨h, i⟩
+axiom c : p
+opaque d : Nat
+example : 1 = 1 := rfl
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (declaration
+    (theorem
+      name: (identifier)
+      (explicit_binder
+        (identifier)
+        type: (identifier))
+      type: (identifier)
+      body: (identifier)))
+  (declaration
+    (theorem
+      name: (identifier)
+      type: (binary_expression
+        left: (identifier)
+        operator: (operator)
+        right: (identifier))
+      body: (anonymous_constructor
+        (identifier)
+        (identifier))))
+  (declaration
+    (axiom
+      name: (identifier)
+      type: (identifier)))
+  (declaration
+    (opaque
+      name: (identifier)
+      type: (identifier)))
+  (declaration
+    (example
+      type: (binary_expression
+        left: (number)
+        operator: (operator)
+        right: (number))
+      body: (identifier))))
+
+================================================================================
+Definition by alternatives
+================================================================================
+def f : Nat → Nat
+  | 0 => 1
+  | n + 1 | n =>
+    f n
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (declaration
+    (definition
+      name: (identifier)
+      type: (binary_expression
+        left: (identifier)
+        operator: (operator)
+        right: (identifier))
+      body: (match_alternatives
+        (match_alternative
+          pattern: (number)
+          body: (number))
+        (match_alternative
+          pattern: (binary_expression
+            left: (identifier)
+            operator: (operator)
+            right: (number))
+          pattern: (identifier)
+          body: (application
+            function: (identifier)
+            argument: (identifier)))))))
+
+================================================================================
+Inductive types
+================================================================================
+/-- Doc. -/
+inductive Tree (α : Type) : Type where
+  | leaf
+  /-- A node. -/
+  | node (l r : Tree α) : Tree α
+  deriving Repr, BEq
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (doc_comment)
+  (declaration
+    (inductive
+      name: (identifier)
+      (explicit_binder
+        (identifier)
+        type: (sort))
+      type: (sort)
+      (constructor
+        name: (identifier))
+      (doc_comment)
+      (constructor
+        name: (identifier)
+        (explicit_binder
+          (identifier)
+          (identifier)
+          type: (application
+            function: (identifier)
+            argument: (identifier)))
+        type: (application
+          function: (identifier)
+          argument: (identifier)))
+      (deriving
+        (identifier)
+        (identifier)))))
+
+================================================================================
+Structures
+================================================================================
+structure Point (α : Type) extends Base α, Other where
+  mk ::
+  /-- Doc. -/
+  x : α
+  y : α := 0
+  (z w : Nat)
+  deriving Inhabited
+
+class Foo (α : Type) where
+  foo : α
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (declaration
+    (structure
+      name: (identifier)
+      (explicit_binder
+        (identifier)
+        type: (sort))
+      parent: (application
+        function: (identifier)
+        argument: (identifier))
+      parent: (identifier)
+      (structure_constructor
+        name: (identifier))
+      (doc_comment)
+      (structure_field
+        name: (identifier)
+        type: (identifier))
+      (structure_field
+        name: (identifier)
+        type: (identifier)
+        default: (number))
+      (structure_field
+        (explicit_binder
+          (identifier)
+          (identifier)
+          type: (identifier)))
+      (deriving
+        (identifier))))
+  (declaration
+    (structure
+      name: (identifier)
+      (explicit_binder
+        (identifier)
+        type: (sort))
+      (structure_field
+        name: (identifier)
+        type: (identifier)))))
+
+================================================================================
+Instances
+================================================================================
+instance : Add Point where
+  add a b := a
+  zero := 0
+
+instance (priority := low) foo [Monad m] : Bar m := ⟨rfl⟩
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (declaration
+    (instance
+      type: (application
+        function: (identifier)
+        argument: (identifier))
+      body: (where_fields
+        (where_declaration
+          name: (identifier)
+          (identifier)
+          (identifier)
+          body: (identifier))
+        (where_declaration
+          name: (identifier)
+          body: (number)))))
+  (declaration
+    (instance
+      (option
+        name: (identifier)
+        value: (identifier))
+      name: (identifier)
+      (instance_binder
+        type: (application
+          function: (identifier)
+          argument: (identifier)))
+      type: (application
+        function: (identifier)
+        argument: (identifier))
+      body: (anonymous_constructor
+        (identifier)))))
+
+================================================================================
+Where and termination
+================================================================================
+def f (n : Nat) : Nat :=
+  go n
+where
+  go : Nat → Nat
+    | 0 => 0
+  h x := x
+termination_by n
+decreasing_by simp
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (declaration
+    (definition
+      name: (identifier)
+      (explicit_binder
+        (identifier)
+        type: (identifier))
+      type: (identifier)
+      body: (application
+        function: (identifier)
+        argument: (identifier))
+      (where_declarations
+        (where_fields
+          (where_declaration
+            name: (identifier)
+            type: (binary_expression
+              left: (identifier)
+              operator: (operator)
+              right: (identifier))
+            body: (match_alternatives
+              (match_alternative
+                pattern: (number)
+                body: (number))))
+          (where_declaration
+            name: (identifier)
+            (identifier)
+            body: (identifier))))
+      (termination_by
+        (identifier))
+      (decreasing_by
+        (tactic_sequence
+          (tactic
+            name: (identifier)))))))
+
+================================================================================
+Mutual
+================================================================================
+mutual
+def a := b
+
+def b := a
+end
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (mutual)
+  (declaration
+    (definition
+      name: (identifier)
+      body: (identifier)))
+  (declaration
+    (definition
+      name: (identifier)
+      body: (identifier)))
+  (end))

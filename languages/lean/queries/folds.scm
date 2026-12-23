@@ -1,0 +1,18 @@
+[
+  (tactic_sequence)
+  (do_sequence)
+  (match_alternatives)
+  (match_alternative)
+  (where_fields)
+  (where_declaration)
+  (inductive)
+  (structure)
+  (structure_instance)
+  (calc)
+  (list)
+  (anonymous_constructor)
+  (quotation)
+  (block_comment)
+  (doc_comment)
+  (module_doc)
+] @fold

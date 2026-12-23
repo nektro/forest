@@ -1,0 +1,441 @@
+================================================================================
+Application and projections
+================================================================================
+example := f x (g y) .none a.b
+example := (f x).y.1 z
+example := f (n := 1) @g x.{0}
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (declaration
+    (example
+      body: (application
+        function: (application
+          function: (application
+            function: (application
+              function: (identifier)
+              argument: (identifier))
+            argument: (parenthesized
+              (application
+                function: (identifier)
+                argument: (identifier))))
+          argument: (dot_identifier))
+        argument: (identifier))))
+  (declaration
+    (example
+      body: (application
+        function: (projection
+          term: (projection
+            term: (parenthesized
+              (application
+                function: (identifier)
+                argument: (identifier)))
+            field: (field_identifier))
+          field: (field_index))
+        argument: (identifier))))
+  (declaration
+    (example
+      body: (application
+        function: (application
+          function: (application
+            function: (identifier)
+            argument: (named_argument
+              name: (identifier)
+              value: (number)))
+          argument: (explicit
+            (identifier)))
+        argument: (explicit_universe
+          (identifier)
+          (number))))))
+
+================================================================================
+Operator precedence
+================================================================================
+example := a + b * c = d ∧ ¬ e → f
+example := a :: b ++ c
+example := f <| g $ x |> h
+example := x - y - z ^ 2 ^ 3
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (declaration
+    (example
+      body: (binary_expression
+        left: (binary_expression
+          left: (binary_expression
+            left: (binary_expression
+              left: (identifier)
+              operator: (operator)
+              right: (binary_expression
+                left: (identifier)
+                operator: (operator)
+                right: (identifier)))
+            operator: (operator)
+            right: (identifier))
+          operator: (operator)
+          right: (unary_expression
+            argument: (identifier)))
+        operator: (operator)
+        right: (identifier))))
+  (declaration
+    (example
+      body: (binary_expression
+        left: (binary_expression
+          left: (identifier)
+          operator: (operator)
+          right: (identifier))
+        operator: (operator)
+        right: (identifier))))
+  (declaration
+    (example
+      body: (binary_expression
+        left: (identifier)
+        operator: (operator)
+        right: (binary_expression
+          left: (identifier)
+          operator: (operator)
+          right: (binary_expression
+            left: (identifier)
+            operator: (operator)
+            right: (identifier))))))
+  (declaration
+    (example
+      body: (binary_expression
+        left: (binary_expression
+          left: (identifier)
+          operator: (operator)
+          right: (identifier))
+        operator: (operator)
+        right: (binary_expression
+          left: (identifier)
+          operator: (operator)
+          right: (binary_expression
+            left: (number)
+            operator: (operator)
+            right: (number)))))))
+
+================================================================================
+Functions
+================================================================================
+example := fun x => x
+example := fun (x : Nat) y ↦ x
+example := λ x _ => x
+example := fun
+  | 0 => 1
+  | _ => 2
+example := (· + 1)
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (declaration
+    (example
+      body: (fun
+        parameter: (identifier)
+        body: (identifier))))
+  (declaration
+    (example
+      body: (fun
+        parameter: (type_ascription
+          term: (identifier)
+          type: (identifier))
+        parameter: (identifier)
+        body: (identifier))))
+  (declaration
+    (example
+      body: (fun
+        parameter: (identifier)
+        parameter: (hole)
+        body: (identifier))))
+  (declaration
+    (example
+      body: (fun
+        body: (match_alternatives
+          (match_alternative
+            pattern: (number)
+            body: (number))
+          (match_alternative
+            pattern: (hole)
+            body: (number))))))
+  (declaration
+    (example
+      body: (parenthesized
+        (binary_expression
+          left: (cdot)
+          operator: (operator)
+          right: (number))))))
+
+================================================================================
+Quantifiers
+================================================================================
+example := ∀ x, p x
+example := ∃ x : Nat, x > 0
+example := ∀ x ∈ s, ∃ y z, p x y z
+example := (x : Nat) → {y : Nat} → p x
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (declaration
+    (example
+      body: (quantifier
+        (identifier)
+        body: (application
+          function: (identifier)
+          argument: (identifier)))))
+  (declaration
+    (example
+      body: (quantifier
+        (identifier)
+        type: (identifier)
+        body: (binary_expression
+          left: (identifier)
+          operator: (operator)
+          right: (number)))))
+  (declaration
+    (example
+      body: (quantifier
+        (identifier)
+        operator: (operator)
+        domain: (identifier)
+        body: (quantifier
+          (identifier)
+          (identifier)
+          body: (application
+            function: (application
+              function: (application
+                function: (identifier)
+                argument: (identifier))
+              argument: (identifier))
+            argument: (identifier))))))
+  (declaration
+    (example
+      body: (binary_expression
+        left: (type_ascription
+          term: (identifier)
+          type: (identifier))
+        operator: (operator)
+        right: (binary_expression
+          left: (implicit_binder
+            (identifier)
+            type: (identifier))
+          operator: (operator)
+          right: (application
+            function: (identifier)
+            argument: (identifier)))))))
+
+================================================================================
+Parentheses, tuples and lists
+================================================================================
+example := ((), (1), (1, 2), (1 : Nat))
+example := ([], [1, 2], #[1], ⟨1, 2⟩)
+example := xs[0] + xs[i]! + xs[i]? + xs[i]'h
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (declaration
+    (example
+      body: (tuple
+        (unit)
+        (parenthesized
+          (number))
+        (tuple
+          (number)
+          (number))
+        (type_ascription
+          term: (number)
+          type: (identifier)))))
+  (declaration
+    (example
+      body: (tuple
+        (list)
+        (list
+          (number)
+          (number))
+        (list
+          (number))
+        (anonymous_constructor
+          (number)
+          (number)))))
+  (declaration
+    (example
+      body: (binary_expression
+        left: (binary_expression
+          left: (binary_expression
+            left: (index
+              term: (identifier)
+              index: (number))
+            operator: (operator)
+            right: (index
+              term: (identifier)
+              index: (identifier)))
+          operator: (operator)
+          right: (index
+            term: (identifier)
+            index: (identifier)))
+        operator: (operator)
+        right: (index
+          term: (identifier)
+          index: (identifier)
+          (identifier))))))
+
+================================================================================
+Structure instances and sets
+================================================================================
+example := { x := 1, y }
+example := { s with x := 1 }
+example := { x := 1 : Point }
+example := { x : Nat | x > 0 }
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (declaration
+    (example
+      body: (structure_instance
+        (field_assignment
+          name: (identifier)
+          value: (number))
+        (identifier))))
+  (declaration
+    (example
+      body: (structure_instance
+        (identifier)
+        (field_assignment
+          name: (identifier)
+          value: (number)))))
+  (declaration
+    (example
+      body: (structure_instance
+        (field_assignment
+          name: (identifier)
+          value: (number))
+        type: (identifier))))
+  (declaration
+    (example
+      body: (set_builder
+        pattern: (identifier)
+        type: (identifier)
+        body: (binary_expression
+          left: (identifier)
+          operator: (operator)
+          right: (number))))))
+
+================================================================================
+If and match
+================================================================================
+example := if a then b else c
+example := if h : a then b else c
+example := if let some x := a then x else b
+example := match a, h : b with | 0, _ => 1 | x, .some y => 2
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (declaration
+    (example
+      body: (if
+        condition: (identifier)
+        consequence: (identifier)
+        alternative: (identifier))))
+  (declaration
+    (example
+      body: (if
+        name: (identifier)
+        condition: (identifier)
+        consequence: (identifier)
+        alternative: (identifier))))
+  (declaration
+    (example
+      body: (if
+        pattern: (application
+          function: (identifier)
+          argument: (identifier))
+        value: (identifier)
+        consequence: (identifier)
+        alternative: (identifier))))
+  (declaration
+    (example
+      body: (match
+        (match_discriminant
+          value: (identifier))
+        (match_discriminant
+          name: (identifier)
+          value: (identifier))
+        alternatives: (match_alternatives
+          (match_alternative
+            pattern: (number)
+            pattern: (hole)
+            body: (number))
+          (match_alternative
+            pattern: (identifier)
+            pattern: (application
+              function: (dot_identifier)
+              argument: (identifier))
+            body: (number)))))))
+
+================================================================================
+Let, have, show
+================================================================================
+example :=
+  let x := 1
+  let y : Nat := 2
+  have h : p := q
+  show p from h
+example := let x := 1; x
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (declaration
+    (example
+      body: (let
+        pattern: (identifier)
+        value: (number)
+        body: (let
+          pattern: (identifier)
+          type: (identifier)
+          value: (number)
+          body: (have
+            pattern: (identifier)
+            type: (identifier)
+            value: (identifier)
+            body: (show
+              type: (identifier)
+              value: (identifier)))))))
+  (declaration
+    (example
+      body: (let
+        pattern: (identifier)
+        value: (number)
+        body: (identifier)))))
+
+================================================================================
+Pipes over lines
+================================================================================
+example :=
+  xs
+    |>.map f
+    |>.filter g
+    |> h
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (declaration
+    (example
+      body: (binary_expression
+        left: (pipe_projection
+          term: (pipe_projection
+            term: (identifier)
+            field: (application
+              function: (identifier)
+              argument: (identifier)))
+          field: (application
+            function: (identifier)
+            argument: (identifier)))
+        operator: (operator)
+        right: (identifier)))))

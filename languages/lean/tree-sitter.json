@@ -1,0 +1,35 @@
+{
+  "$schema": "https://tree-sitter.github.io/tree-sitter/assets/schemas/config.schema.json",
+  "grammars": [
+    {
+      "name": "lean",
+      "camelcase": "Lean",
+      "title": "Lean",
+      "scope": "source.lean",
+      "file-types": [
+        "lean"
+      ],
+      "highlights": "queries/highlights.scm",
+      "injection-regex": "^lean$",
+      "class-name": "TreeSitterLean"
+    }
+  ],
+  "metadata": {
+    "version": "0.3.0",
+    "license": "MIT",
+    "description": "Lean 4 grammar for tree-sitter",
+    "links": {
+      "repository": "https://github.com/nektro/forest"
+    }
+  },
+  "bindings": {
+    "c": false,
+    "go": false,
+    "java": false,
+    "node": false,
+    "python": false,
+    "rust": false,
+    "swift": false,
+    "zig": false
+  }
+}

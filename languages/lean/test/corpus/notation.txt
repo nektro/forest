@@ -1,0 +1,148 @@
+================================================================================
+Notation
+================================================================================
+notation:65 a " ⊕ " b:66 => f a b
+infixl:65 " +++ " => g
+prefix:max "√" => h
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (notation
+    (precedence
+      (number))
+    (syntax_variable
+      name: (identifier))
+    (syntax_atom
+      (string))
+    (syntax_variable
+      name: (identifier)
+      (precedence
+        (number)))
+    body: (application
+      function: (application
+        function: (identifier)
+        argument: (identifier))
+      argument: (identifier)))
+  (notation
+    (precedence
+      (number))
+    (syntax_atom
+      (string))
+    body: (identifier))
+  (notation
+    (precedence
+      (identifier))
+    (syntax_atom
+      (string))
+    body: (identifier)))
+
+================================================================================
+Syntax and macros
+================================================================================
+declare_syntax_cat foo
+syntax (name := bar) "x" term,* ("y" ident)? : foo
+macro "triv" t:term : tactic => `(tactic| exact $t)
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (declare_syntax_cat
+    name: (identifier))
+  (syntax
+    (option
+      name: (identifier)
+      value: (identifier))
+    (syntax_atom
+      (string))
+    (syntax_repetition
+      (syntax_variable
+        category: (identifier)))
+    (syntax_repetition
+      (syntax_group
+        (syntax_atom
+          (string))
+        (syntax_variable
+          category: (identifier))))
+    category: (identifier))
+  (macro
+    (syntax_atom
+      (string))
+    (syntax_variable
+      name: (identifier)
+      category: (identifier))
+    category: (identifier)
+    body: (quotation
+      (quotation_category)
+      (tactic_sequence
+        (tactic
+          name: (identifier)
+          (antiquotation))))))
+
+================================================================================
+Macro rules and elaborators
+================================================================================
+macro_rules
+  | `(foo $x) => `($x + 1)
+  | `(tactic| bar) => `(tactic| simp)
+elab "foo" : term => do
+  bar
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (macro_rules
+    body: (match_alternatives
+      (match_alternative
+        pattern: (quotation
+          (application
+            function: (identifier)
+            argument: (antiquotation)))
+        body: (quotation
+          (binary_expression
+            left: (antiquotation)
+            operator: (operator)
+            right: (number))))
+      (match_alternative
+        pattern: (quotation
+          (quotation_category)
+          (tactic_sequence
+            (tactic
+              name: (identifier))))
+        body: (quotation
+          (quotation_category)
+          (tactic_sequence
+            (tactic
+              name: (identifier)))))))
+  (elab
+    (syntax_atom
+      (string))
+    category: (identifier)
+    body: (do
+      (do_sequence
+        (identifier)))))
+
+================================================================================
+Antiquotations
+================================================================================
+example := `(f $x $(g y) $xs* $[$ys],*)
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (declaration
+    (example
+      body: (quotation
+        (application
+          function: (application
+            function: (application
+              function: (application
+                function: (identifier)
+                argument: (antiquotation))
+              argument: (antiquotation
+                (application
+                  function: (identifier)
+                  argument: (identifier))))
+            argument: (antiquotation))
+          argument: (antiquotation
+            (antiquotation)))))))

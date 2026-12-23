@@ -1,0 +1,195 @@
+================================================================================
+Arguments on the next lines
+================================================================================
+example :=
+  f a
+    b
+    c
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (declaration
+    (example
+      body: (application
+        function: (application
+          function: (application
+            function: (identifier)
+            argument: (identifier))
+          argument: (identifier))
+        argument: (identifier)))))
+
+================================================================================
+Nested blocks end at their indentation
+================================================================================
+def f := do
+  a fun x => do
+    b
+    c
+  d
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (declaration
+    (definition
+      name: (identifier)
+      body: (do
+        (do_sequence
+          (application
+            function: (identifier)
+            argument: (fun
+              parameter: (identifier)
+              body: (do
+                (do_sequence
+                  (identifier)
+                  (identifier)))))
+          (identifier))))))
+
+================================================================================
+Alternatives of nested matches
+================================================================================
+def f := match a with
+  | 0 => match b with
+    | 1 => c
+    | 2 => d
+  | 3 => e
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (declaration
+    (definition
+      name: (identifier)
+      body: (match
+        (match_discriminant
+          value: (identifier))
+        alternatives: (match_alternatives
+          (match_alternative
+            pattern: (number)
+            body: (match
+              (match_discriminant
+                value: (identifier))
+              alternatives: (match_alternatives
+                (match_alternative
+                  pattern: (number)
+                  body: (identifier))
+                (match_alternative
+                  pattern: (number)
+                  body: (identifier)))))
+          (match_alternative
+            pattern: (number)
+            body: (identifier)))))))
+
+================================================================================
+Operators at line starts and ends
+================================================================================
+example := a
+  + b *
+  c
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (declaration
+    (example
+      body: (binary_expression
+        left: (identifier)
+        operator: (operator)
+        right: (binary_expression
+          left: (identifier)
+          operator: (operator)
+          right: (identifier))))))
+
+================================================================================
+Blank lines and comments in a block
+================================================================================
+def f := do
+  a
+
+  -- comment
+  b
+    -- comment
+  c
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (declaration
+    (definition
+      name: (identifier)
+      body: (do
+        (do_sequence
+          (identifier)
+          (comment)
+          (identifier)
+          (comment)
+          (identifier))))))
+
+================================================================================
+Closing brackets on their own line
+================================================================================
+example := f [
+  1,
+  2
+]
+example := {
+  a := 1
+  b := 2
+}
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (declaration
+    (example
+      body: (application
+        function: (identifier)
+        argument: (list
+          (number)
+          (number)))))
+  (declaration
+    (example
+      body: (structure_instance
+        (field_assignment
+          name: (identifier)
+          value: (number))
+        (field_assignment
+          name: (identifier)
+          value: (number))))))
+
+================================================================================
+An odd indentation
+================================================================================
+def f := do
+   a
+   b
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (declaration
+    (definition
+      name: (identifier)
+      body: (do
+        (do_sequence
+          (identifier)
+          (identifier))))))
+
+================================================================================
+Carriage returns
+================================================================================
+def f := do
+  a
+  b
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (declaration
+    (definition
+      name: (identifier)
+      body: (do
+        (do_sequence
+          (identifier)
+          (identifier))))))

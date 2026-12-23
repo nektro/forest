@@ -1,0 +1,127 @@
+================================================================================
+Numbers
+================================================================================
+example := [1, 0xFF, 0b01, 0o17, 1_000, 1.5, 1e10, 2.5e-3]
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (declaration
+    (example
+      body: (list
+        (number)
+        (number)
+        (number)
+        (number)
+        (number)
+        (scientific)
+        (scientific)
+        (scientific)))))
+
+================================================================================
+Characters and strings
+================================================================================
+example := ['a', '\n', '\x41', "a\tb", r"a\b", r#"a"b"#]
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (declaration
+    (example
+      body: (list
+        (char)
+        (char)
+        (char)
+        (string
+          (escape_sequence))
+        (raw_string)
+        (raw_string)))))
+
+================================================================================
+Interpolated strings
+================================================================================
+example := s!"a {b + 1} \n {c}"
+example := m!"{x}"
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (declaration
+    (example
+      body: (interpolated_string
+        (interpolation
+          (binary_expression
+            left: (identifier)
+            operator: (operator)
+            right: (number)))
+        (escape_sequence)
+        (interpolation
+          (identifier)))))
+  (declaration
+    (example
+      body: (interpolated_string
+        (interpolation
+          (identifier))))))
+
+================================================================================
+Names
+================================================================================
+example := [`foo.bar, ``Nat.add, «a b».c, x', α₁]
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (declaration
+    (example
+      body: (list
+        (name_literal)
+        (name_literal)
+        (identifier)
+        (identifier)
+        (identifier)))))
+
+================================================================================
+Holes and sorts
+================================================================================
+example := [_, ?_, ?x, Prop, Type, Type 1, Sort u]
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (declaration
+    (example
+      body: (list
+        (hole)
+        (synthetic_hole)
+        (synthetic_hole)
+        (sort)
+        (sort)
+        (application
+          function: (sort)
+          argument: (number))
+        (application
+          function: (sort)
+          argument: (identifier))))))
+
+================================================================================
+Comments
+================================================================================
+-- line
+/- block /- nested -/ end -/
+/-! module -/
+/-- doc -/
+def a := 1 -- after
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (comment)
+  (block_comment
+    (block_comment))
+  (module_doc)
+  (doc_comment)
+  (declaration
+    (definition
+      name: (identifier)
+      body: (number)))
+  (comment))

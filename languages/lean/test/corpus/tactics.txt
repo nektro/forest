@@ -1,0 +1,348 @@
+================================================================================
+A tactic block
+================================================================================
+theorem a : p := by
+  intro x
+  simp only [foo, ← bar] at h ⊢
+  exact x
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (declaration
+    (theorem
+      name: (identifier)
+      type: (identifier)
+      body: (by
+        (tactic_sequence
+          (tactic
+            name: (identifier)
+            (identifier))
+          (tactic
+            name: (identifier)
+            (keyword)
+            (list
+              (identifier)
+              (unary_expression
+                argument: (identifier)))
+            (keyword)
+            (identifier)
+            (goal))
+          (tactic
+            name: (identifier)
+            (identifier)))))))
+
+================================================================================
+Bullets
+================================================================================
+theorem a : p := by
+  constructor
+  · simp
+    rfl
+  · exact h
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (declaration
+    (theorem
+      name: (identifier)
+      type: (identifier)
+      body: (by
+        (tactic_sequence
+          (tactic
+            name: (identifier))
+          (bullet
+            (tactic_sequence
+              (tactic
+                name: (identifier))
+              (tactic
+                name: (identifier))))
+          (bullet
+            (tactic_sequence
+              (tactic
+                name: (identifier)
+                (identifier)))))))))
+
+================================================================================
+Tactics on one line
+================================================================================
+theorem a : p := by simp; rfl
+theorem b : p := by constructor <;> simp
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (declaration
+    (theorem
+      name: (identifier)
+      type: (identifier)
+      body: (by
+        (tactic_sequence
+          (tactic
+            name: (identifier))
+          (tactic
+            name: (identifier))))))
+  (declaration
+    (theorem
+      name: (identifier)
+      type: (identifier)
+      body: (by
+        (tactic_sequence
+          (tactic_sequence_focus
+            (tactic
+              name: (identifier))
+            (tactic
+              name: (identifier))))))))
+
+================================================================================
+Structured tactics
+================================================================================
+theorem a : p := by
+  induction n with
+  | zero => rfl
+  | succ n ih =>
+    rw [ih]
+    rfl
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (declaration
+    (theorem
+      name: (identifier)
+      type: (identifier)
+      body: (by
+        (tactic_sequence
+          (tactic
+            name: (identifier)
+            (identifier)
+            alternatives: (match_alternatives
+              (match_alternative
+                pattern: (identifier)
+                body: (tactic_sequence
+                  (tactic
+                    name: (identifier))))
+              (match_alternative
+                pattern: (application
+                  function: (application
+                    function: (identifier)
+                    argument: (identifier))
+                  argument: (identifier))
+                body: (tactic_sequence
+                  (tactic
+                    name: (identifier)
+                    (list
+                      (identifier)))
+                  (tactic
+                    name: (identifier)))))))))))
+
+================================================================================
+Have, let and suffices
+================================================================================
+theorem a : p := by
+  have h : q := by simp
+  have := h
+  let x := 1
+  suffices q by simp
+  suffices h : q from h
+  show q by simp
+  exact h
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (declaration
+    (theorem
+      name: (identifier)
+      type: (identifier)
+      body: (by
+        (tactic_sequence
+          (tactic_have
+            pattern: (identifier)
+            type: (identifier)
+            value: (by
+              (tactic_sequence
+                (tactic
+                  name: (identifier)))))
+          (tactic_have
+            value: (identifier))
+          (tactic_let
+            pattern: (identifier)
+            value: (number))
+          (tactic_suffices
+            type: (identifier)
+            value: (by
+              (tactic_sequence
+                (tactic
+                  name: (identifier)))))
+          (tactic_suffices
+            pattern: (identifier)
+            type: (identifier)
+            value: (identifier))
+          (show
+            type: (identifier)
+            value: (by
+              (tactic_sequence
+                (tactic
+                  name: (identifier)))))
+          (tactic
+            name: (identifier)
+            (identifier)))))))
+
+================================================================================
+First and combinators
+================================================================================
+theorem a : p := by
+  first | simp | rfl
+  all_goals simp
+  repeat rfl
+  try simp
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (declaration
+    (theorem
+      name: (identifier)
+      type: (identifier)
+      body: (by
+        (tactic_sequence
+          (tactic_first
+            name: (identifier)
+            body: (tactic_sequence
+              (tactic
+                name: (identifier)))
+            body: (tactic_sequence
+              (tactic
+                name: (identifier))))
+          (tactic_combinator
+            name: (identifier)
+            body: (tactic_sequence
+              (tactic
+                name: (identifier))))
+          (tactic_combinator
+            name: (identifier)
+            body: (tactic_sequence
+              (tactic
+                name: (identifier))))
+          (tactic_combinator
+            name: (identifier)
+            body: (tactic_sequence
+              (tactic
+                name: (identifier)))))))))
+
+================================================================================
+If and match
+================================================================================
+theorem a : p := by
+  if h : q then
+    simp
+  else
+    rfl
+  match h with
+  | .inl a => exact a
+  | .inr _ => rfl
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (declaration
+    (theorem
+      name: (identifier)
+      type: (identifier)
+      body: (by
+        (tactic_sequence
+          (tactic_if
+            name: (identifier)
+            condition: (identifier)
+            consequence: (tactic_sequence
+              (tactic
+                name: (identifier)))
+            alternative: (tactic_sequence
+              (tactic
+                name: (identifier))))
+          (tactic_match
+            (match_discriminant
+              value: (identifier))
+            alternatives: (match_alternatives
+              (match_alternative
+                pattern: (application
+                  function: (dot_identifier)
+                  argument: (identifier))
+                body: (tactic_sequence
+                  (tactic
+                    name: (identifier)
+                    (identifier))))
+              (match_alternative
+                pattern: (application
+                  function: (dot_identifier)
+                  argument: (hole))
+                body: (tactic_sequence
+                  (tactic
+                    name: (identifier)))))))))))
+
+================================================================================
+Case
+================================================================================
+theorem a : p := by
+  case zero => rfl
+  next x =>
+    simp
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (declaration
+    (theorem
+      name: (identifier)
+      type: (identifier)
+      body: (by
+        (tactic_sequence
+          (tactic
+            name: (identifier)
+            (identifier)
+            body: (tactic_sequence
+              (tactic
+                name: (identifier))))
+          (tactic
+            name: (identifier)
+            (identifier)
+            body: (tactic_sequence
+              (tactic
+                name: (identifier)))))))))
+
+================================================================================
+Calc
+================================================================================
+theorem a : x = z :=
+  calc
+    x = y := h
+    _ = z := by simp
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (declaration
+    (theorem
+      name: (identifier)
+      type: (binary_expression
+        left: (identifier)
+        operator: (operator)
+        right: (identifier))
+      body: (calc
+        (calc_step
+          term: (binary_expression
+            left: (identifier)
+            operator: (operator)
+            right: (identifier))
+          proof: (identifier))
+        (calc_step
+          term: (binary_expression
+            left: (hole)
+            operator: (operator)
+            right: (identifier))
+          proof: (by
+            (tactic_sequence
+              (tactic
+                name: (identifier)))))))))

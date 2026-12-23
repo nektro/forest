@@ -1,0 +1,230 @@
+================================================================================
+Do elements
+================================================================================
+def main : IO Unit := do
+  let x := 1
+  let mut y : Nat := 2
+  let z ← f x
+  y := y + 1
+  y ← g
+  println! "a"
+  return y
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (declaration
+    (definition
+      name: (identifier)
+      type: (application
+        function: (identifier)
+        argument: (identifier))
+      body: (do
+        (do_sequence
+          (do_let
+            pattern: (identifier)
+            value: (number))
+          (do_let
+            pattern: (identifier)
+            type: (identifier)
+            value: (number))
+          (do_let
+            pattern: (identifier)
+            value: (application
+              function: (identifier)
+              argument: (identifier)))
+          (do_reassign
+            target: (identifier)
+            value: (binary_expression
+              left: (identifier)
+              operator: (operator)
+              right: (number)))
+          (do_reassign
+            target: (identifier)
+            value: (identifier))
+          (application
+            function: (identifier)
+            argument: (interpolated_string))
+          (do_return
+            value: (identifier)))))))
+
+================================================================================
+Loops
+================================================================================
+def f := do
+  for x in xs do
+    if x then continue
+    break
+  while a do
+    b
+  repeat
+    c
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (declaration
+    (definition
+      name: (identifier)
+      body: (do
+        (do_sequence
+          (do_for
+            pattern: (identifier)
+            collection: (identifier)
+            body: (do_sequence
+              (do_if
+                condition: (identifier)
+                consequence: (do_sequence
+                  (do_continue)))
+              (do_break)))
+          (do_while
+            condition: (identifier)
+            body: (do_sequence
+              (identifier)))
+          (do_repeat
+            body: (do_sequence
+              (identifier))))))))
+
+================================================================================
+If chains
+================================================================================
+def f := do
+  if a then
+    b
+  else if let some x := c then
+    d
+  else
+    e
+  unless g do
+    h
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (declaration
+    (definition
+      name: (identifier)
+      body: (do
+        (do_sequence
+          (do_if
+            condition: (identifier)
+            consequence: (do_sequence
+              (identifier))
+            alternative: (do_sequence
+              (do_if
+                pattern: (application
+                  function: (identifier)
+                  argument: (identifier))
+                value: (identifier)
+                consequence: (do_sequence
+                  (identifier))
+                alternative: (do_sequence
+                  (identifier)))))
+          (do_unless
+            condition: (identifier)
+            body: (do_sequence
+              (identifier))))))))
+
+================================================================================
+Match and let else
+================================================================================
+def f := do
+  let some x := y | return 1
+  let some z ← w
+    | throw e
+  match x with
+  | 0 => pure ()
+  | _ =>
+    a
+    b
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (declaration
+    (definition
+      name: (identifier)
+      body: (do
+        (do_sequence
+          (do_let
+            pattern: (application
+              function: (identifier)
+              argument: (identifier))
+            value: (identifier)
+            alternative: (do_sequence
+              (do_return
+                value: (number))))
+          (do_let
+            pattern: (application
+              function: (identifier)
+              argument: (identifier))
+            value: (identifier)
+            alternative: (do_sequence
+              (application
+                function: (identifier)
+                argument: (identifier))))
+          (do_match
+            (match_discriminant
+              value: (identifier))
+            alternatives: (match_alternatives
+              (match_alternative
+                pattern: (number)
+                body: (do_sequence
+                  (application
+                    function: (identifier)
+                    argument: (unit))))
+              (match_alternative
+                pattern: (hole)
+                body: (do_sequence
+                  (identifier)
+                  (identifier))))))))))
+
+================================================================================
+Try
+================================================================================
+def f := do
+  try
+    a
+  catch e =>
+    b
+  finally
+    c
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (declaration
+    (definition
+      name: (identifier)
+      body: (do
+        (do_sequence
+          (do_try
+            body: (do_sequence
+              (identifier))
+            (do_catch
+              pattern: (identifier)
+              body: (do_sequence
+                (identifier)))
+            (do_finally
+              body: (do_sequence
+                (identifier)))))))))
+
+================================================================================
+Nested actions and one-line blocks
+================================================================================
+def f := do a (← b); c
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (declaration
+    (definition
+      name: (identifier)
+      body: (do
+        (do_sequence
+          (application
+            function: (identifier)
+            argument: (parenthesized
+              (unary_expression
+                argument: (identifier))))
+          (identifier))))))

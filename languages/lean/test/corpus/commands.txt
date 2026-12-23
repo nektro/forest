@@ -1,0 +1,193 @@
+================================================================================
+Module header
+================================================================================
+module
+
+prelude
+public import Init.Core
+import all Lean.Data.Name
+meta import Lean.Elab
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (module_header)
+  (prelude)
+  (import
+    (modifier)
+    module: (identifier))
+  (import
+    module: (identifier))
+  (import
+    (modifier)
+    module: (identifier)))
+
+================================================================================
+Namespaces, sections and end
+================================================================================
+namespace A.B
+section
+end
+section foo
+end foo
+end A.B
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (namespace
+    name: (identifier))
+  (section)
+  (end)
+  (section
+    name: (identifier))
+  (end
+    name: (identifier))
+  (end
+    name: (identifier)))
+
+================================================================================
+Open
+================================================================================
+open Nat Std.Data
+open Lean (Expr mkNatLit)
+open scoped Topology
+open Nat hiding add
+open Nat renaming add → plus
+open Nat in
+#check add
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (open
+    (identifier)
+    (identifier))
+  (open
+    (identifier)
+    (identifier)
+    (identifier))
+  (open
+    (identifier))
+  (open
+    (identifier)
+    (identifier))
+  (open
+    (identifier)
+    (identifier)
+    (identifier))
+  (in_command
+    (open
+      (identifier))
+    (hash_command
+      command: (hash_keyword)
+      (identifier))))
+
+================================================================================
+Variables, universes and options
+================================================================================
+universe u v
+variable {α : Type u} [Monad m] (x y : Nat)
+set_option pp.all true
+set_option maxRecDepth 100 in
+example := 1
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (universe
+    (identifier)
+    (identifier))
+  (variable
+    (implicit_binder
+      (identifier)
+      type: (application
+        function: (sort)
+        argument: (identifier)))
+    (instance_binder
+      type: (application
+        function: (identifier)
+        argument: (identifier)))
+    (explicit_binder
+      (identifier)
+      (identifier)
+      type: (identifier)))
+  (set_option
+    name: (identifier)
+    value: (identifier))
+  (in_command
+    (set_option
+      name: (identifier)
+      value: (number))
+    (declaration
+      (example
+        body: (number)))))
+
+================================================================================
+Hash commands
+================================================================================
+#eval 1 + 1
+#check @id
+#print axioms foo
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (hash_command
+    command: (hash_keyword)
+    (binary_expression
+      left: (number)
+      operator: (operator)
+      right: (number)))
+  (hash_command
+    command: (hash_keyword)
+    (explicit
+      (identifier)))
+  (hash_command
+    command: (hash_keyword)
+    (application
+      function: (identifier)
+      argument: (identifier))))
+
+================================================================================
+Attributes
+================================================================================
+attribute [simp, local instance] foo bar
+@[inline, simp low, to_additive "doc"] def f := 1
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (attribute
+    (attribute_instance
+      name: (identifier))
+    (attribute_instance
+      name: (identifier))
+    (identifier)
+    (identifier))
+  (declaration
+    (attributes
+      (attribute_instance
+        name: (identifier))
+      (attribute_instance
+        name: (identifier)
+        (identifier))
+      (attribute_instance
+        name: (identifier)
+        (string)))
+    (definition
+      name: (identifier)
+      body: (number))))
+
+================================================================================
+Commands on one line
+================================================================================
+namespace A end A
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (namespace
+    name: (identifier))
+  (end
+    name: (identifier)))
