@@ -94,7 +94,7 @@ Or drive it yourself:
 Or via a CDN:
 
 ```html
-<script type="text/javascript" src="https://cdn.jsdelivr.net/npm/@nektro/forest@0.2.0/dist/forest.js" integrity="sha384-IITRTEgRWB5wSp5T1hvsErwfan2RfFXjfMwTMzput+PApP8BAQTjzJMv6tnNJfPy" crossorigin="anonymous" defer data-auto></script>
+<script type="text/javascript" src="https://cdn.jsdelivr.net/npm/@nektro/forest@0.3.0/dist/forest.js" integrity="sha384-XWBDW4ZTq1myDN0hTCjwibpMe8SUAWJs/KfEl5ufKP2PfCSanR+4cZM7PN85HqWd" crossorigin="anonymous" defer data-auto></script>
 ```
 
 ### API
