@@ -5,7 +5,9 @@
 [![nektro @ github sponsors](https://img.shields.io/badge/sponsors-nektro-purple?logo=github)](https://github.com/sponsors/nektro)
 [![AI:W WRITE](https://img.shields.io/badge/AI-WRITE-grey?style=flat&logoSize=auto&labelColor=13171f)](https://0rwx.com)
 
-A bundle of tree-sitter grammars.
+A bundle of tree-sitter grammars for syntax highlighting your website.
+
+The demo is at https://github.com/nektro/forest/.
 
 | Language | Directory | External scanner |
 | --- | --- | --- |
