@@ -1,0 +1,639 @@
+==================
+Functions
+==================
+
+function f(x::Int, y = 1; z)::Int
+  x
+end
+function f end
+function (a::A)(x)
+  x
+end
+function (x)
+  x
+end
+f(x) = x
+function f(x::T) where {T}
+end
+function Base.:+(a, b)
+end
++(a::A, b::A) = a
+
+---
+
+(source_file
+  (function_definition
+    signature: (typed_expression
+      value: (call_expression
+        function: (identifier)
+        arguments: (argument_list
+          (typed_expression
+            value: (identifier)
+            type: (identifier))
+          (assignment
+            left: (identifier)
+            right: (integer_literal))
+          (identifier)))
+      type: (identifier))
+    body: (block
+      (identifier)))
+  (function_definition
+    signature: (identifier))
+  (function_definition
+    signature: (call_expression
+      function: (parenthesized_expression
+        (typed_expression
+          value: (identifier)
+          type: (identifier)))
+      arguments: (argument_list
+        (identifier)))
+    body: (block
+      (identifier)))
+  (function_definition
+    signature: (parenthesized_expression
+      (identifier))
+    body: (block
+      (identifier)))
+  (assignment
+    left: (call_expression
+      function: (identifier)
+      arguments: (argument_list
+        (identifier)))
+    right: (identifier))
+  (function_definition
+    signature: (where_expression
+      body: (call_expression
+        function: (identifier)
+        arguments: (argument_list
+          (typed_expression
+            value: (identifier)
+            type: (identifier))))
+      parameters: (curly_expression
+        (identifier))))
+  (function_definition
+    signature: (call_expression
+      function: (field_expression
+        value: (identifier)
+        field: (quote_expression
+          (operator)))
+      arguments: (argument_list
+        (identifier)
+        (identifier))))
+  (assignment
+    left: (call_expression
+      function: (operator)
+      arguments: (argument_list
+        (typed_expression
+          value: (identifier)
+          type: (identifier))
+        (typed_expression
+          value: (identifier)
+          type: (identifier))))
+    right: (identifier)))
+
+==================
+Macro definitions
+==================
+
+macro m(x)
+  x
+end
+
+---
+
+(source_file
+  (macro_definition
+    signature: (call_expression
+      function: (identifier)
+      arguments: (argument_list
+        (identifier)))
+    body: (block
+      (identifier))))
+
+==================
+Structs
+==================
+
+struct A end
+mutable struct B{T} <: C
+  x::T
+  const y::Int
+  B(x) = new(x)
+end
+struct A{T<:Real, N} <: AbstractArray{T, N}
+  a
+end
+
+---
+
+(source_file
+  (struct_definition
+    name: (identifier))
+  (struct_definition
+    name: (binary_expression
+      left: (parametrized_type_expression
+        value: (identifier)
+        parameters: (curly_expression
+          (identifier)))
+      operator: (operator)
+      right: (identifier))
+    body: (block
+      (typed_expression
+        value: (identifier)
+        type: (identifier))
+      (const_statement
+        (typed_expression
+          value: (identifier)
+          type: (identifier)))
+      (assignment
+        left: (call_expression
+          function: (identifier)
+          arguments: (argument_list
+            (identifier)))
+        right: (call_expression
+          function: (identifier)
+          arguments: (argument_list
+            (identifier))))))
+  (struct_definition
+    name: (binary_expression
+      left: (parametrized_type_expression
+        value: (identifier)
+        parameters: (curly_expression
+          (binary_expression
+            left: (identifier)
+            operator: (operator)
+            right: (identifier))
+          (identifier)))
+      operator: (operator)
+      right: (parametrized_type_expression
+        value: (identifier)
+        parameters: (curly_expression
+          (identifier)
+          (identifier))))
+    body: (block
+      (identifier))))
+
+==================
+Abstract and primitive types
+==================
+
+abstract type A end
+abstract type A{T} <: B end
+primitive type C <: D 8 end
+
+---
+
+(source_file
+  (abstract_definition
+    name: (identifier))
+  (abstract_definition
+    name: (binary_expression
+      left: (parametrized_type_expression
+        value: (identifier)
+        parameters: (curly_expression
+          (identifier)))
+      operator: (operator)
+      right: (identifier)))
+  (primitive_definition
+    name: (binary_expression
+      left: (identifier)
+      operator: (operator)
+      right: (identifier))
+    size: (integer_literal)))
+
+==================
+Modules
+==================
+
+module A
+using B
+x = 1
+end
+baremodule C
+end
+
+---
+
+(source_file
+  (module_definition
+    name: (identifier)
+    body: (block
+      (using_statement
+        (import_path
+          (identifier)))
+      (assignment
+        left: (identifier)
+        right: (integer_literal))))
+  (module_definition
+    name: (identifier)))
+
+==================
+Conditions
+==================
+
+if a
+  b
+elseif c
+  d
+else
+  e
+end
+x = if a 1 else 2 end
+
+---
+
+(source_file
+  (if_statement
+    condition: (identifier)
+    body: (block
+      (identifier))
+    alternative: (elseif_clause
+      condition: (identifier)
+      body: (block
+        (identifier)))
+    alternative: (else_clause
+      body: (block
+        (identifier))))
+  (assignment
+    left: (identifier)
+    right: (if_statement
+      condition: (identifier)
+      body: (block
+        (integer_literal))
+      alternative: (else_clause
+        body: (block
+          (integer_literal))))))
+
+==================
+Loops
+==================
+
+for i in 1:n
+  continue
+end
+for i = 1:2, j ∈ xs
+  break
+end
+for (k, v) in d
+end
+while a < b
+  a += 1
+end
+for outer i in xs
+end
+
+---
+
+(source_file
+  (for_statement
+    (for_binding
+      left: (identifier)
+      right: (range_expression
+        left: (integer_literal)
+        right: (identifier)))
+    body: (block
+      (continue_statement)))
+  (for_statement
+    (for_binding
+      left: (identifier)
+      right: (range_expression
+        left: (integer_literal)
+        right: (integer_literal)))
+    (for_binding
+      left: (identifier)
+      right: (identifier))
+    body: (block
+      (break_statement)))
+  (for_statement
+    (for_binding
+      left: (tuple_expression
+        (identifier)
+        (identifier))
+      right: (identifier)))
+  (while_statement
+    condition: (binary_expression
+      left: (identifier)
+      operator: (operator)
+      right: (identifier))
+    body: (block
+      (compound_assignment_expression
+        left: (identifier)
+        operator: (operator)
+        right: (integer_literal))))
+  (for_statement
+    (for_binding
+      left: (identifier)
+      right: (identifier))))
+
+==================
+Labeled break
+==================
+
+break
+break a
+break a 1
+
+---
+
+(source_file
+  (break_statement)
+  (break_statement
+    label: (identifier))
+  (break_statement
+    label: (identifier)
+    value: (integer_literal)))
+
+==================
+Try
+==================
+
+try
+  a
+catch e
+  b
+else
+  c
+finally
+  d
+end
+try
+  a
+catch
+  b
+end
+
+---
+
+(source_file
+  (try_statement
+    body: (block
+      (identifier))
+    (catch_clause
+      exception: (identifier)
+      body: (block
+        (identifier)))
+    (else_clause
+      body: (block
+        (identifier)))
+    (finally_clause
+      body: (block
+        (identifier))))
+  (try_statement
+    body: (block
+      (identifier))
+    (catch_clause
+      body: (block
+        (identifier)))))
+
+==================
+Let
+==================
+
+let x = 1, y
+  x
+end
+let
+  x
+end
+
+---
+
+(source_file
+  (let_statement
+    bindings: (let_bindings
+      (assignment
+        left: (identifier)
+        right: (integer_literal))
+      (identifier))
+    body: (block
+      (identifier)))
+  (let_statement
+    body: (block
+      (identifier))))
+
+==================
+Declarations
+==================
+
+const A = 1
+global x
+local a, b = 1, 2
+const global c = 1
+global const d = 1
+f() = global x = 1
+a = local b
+
+---
+
+(source_file
+  (const_statement
+    (assignment
+      left: (identifier)
+      right: (integer_literal)))
+  (global_statement
+    (identifier))
+  (local_statement
+    (assignment
+      left: (open_tuple
+        (identifier)
+        (identifier))
+      right: (open_tuple
+        (integer_literal)
+        (integer_literal))))
+  (const_statement
+    (global_statement
+      (assignment
+        left: (identifier)
+        right: (integer_literal))))
+  (global_statement
+    (const_statement
+      (assignment
+        left: (identifier)
+        right: (integer_literal))))
+  (assignment
+    left: (call_expression
+      function: (identifier)
+      arguments: (argument_list))
+    right: (global_statement
+      (assignment
+        left: (identifier)
+        right: (integer_literal))))
+  (assignment
+    left: (identifier)
+    right: (local_statement
+      (identifier))))
+
+==================
+Do blocks
+==================
+
+open(f) do io
+  read(io)
+end
+f() do
+  1
+end
+f(x) do a, b
+  a
+end
+
+---
+
+(source_file
+  (call_expression
+    function: (identifier)
+    arguments: (argument_list
+      (identifier))
+    do: (do_clause
+      parameters: (do_parameters
+        (identifier))
+      body: (block
+        (call_expression
+          function: (identifier)
+          arguments: (argument_list
+            (identifier))))))
+  (call_expression
+    function: (identifier)
+    arguments: (argument_list)
+    do: (do_clause
+      body: (block
+        (integer_literal))))
+  (call_expression
+    function: (identifier)
+    arguments: (argument_list
+      (identifier))
+    do: (do_clause
+      parameters: (do_parameters
+        (identifier)
+        (identifier))
+      body: (block
+        (identifier)))))
+
+==================
+Imports
+==================
+
+using A
+using A, B.C
+using A: b, @c, +
+import ..A
+import .A.b
+import A as B
+import A: b as c, d
+import Base.:+
+
+---
+
+(source_file
+  (using_statement
+    (import_path
+      (identifier)))
+  (using_statement
+    (import_path
+      (identifier))
+    (import_path
+      (identifier)
+      (identifier)))
+  (using_statement
+    (selected_import
+      module: (import_path
+        (identifier))
+      (identifier)
+      (macro_identifier)
+      (operator)))
+  (import_statement
+    (import_path
+      (identifier)))
+  (import_statement
+    (import_path
+      (identifier)
+      (identifier)))
+  (import_statement
+    (import_alias
+      (import_path
+        (identifier))
+      (identifier)))
+  (import_statement
+    (selected_import
+      module: (import_path
+        (identifier))
+      (import_alias
+        (identifier)
+        (identifier))
+      (identifier)))
+  (import_statement
+    (import_path
+      (identifier)
+      (operator))))
+
+==================
+Exports
+==================
+
+export a, @b, +
+public c, d
+
+---
+
+(source_file
+  (export_statement
+    (identifier)
+    (macro_identifier)
+    (operator))
+  (public_statement
+    (identifier)
+    (identifier)))
+
+==================
+Contextual names
+==================
+
+public = 1
+outer = 2
+as = 3
+
+---
+
+(source_file
+  (assignment
+    left: (identifier)
+    right: (integer_literal))
+  (assignment
+    left: (identifier)
+    right: (integer_literal))
+  (assignment
+    left: (identifier)
+    right: (integer_literal)))
+
+==================
+Short-circuit control flow
+==================
+
+x || return
+x || return y
+x && break
+x || throw(e)
+
+---
+
+(source_file
+  (binary_expression
+    left: (identifier)
+    operator: (operator)
+    right: (return_statement))
+  (binary_expression
+    left: (identifier)
+    operator: (operator)
+    right: (return_statement
+      (identifier)))
+  (binary_expression
+    left: (identifier)
+    operator: (operator)
+    right: (break_statement))
+  (binary_expression
+    left: (identifier)
+    operator: (operator)
+    right: (call_expression
+      function: (identifier)
+      arguments: (argument_list
+        (identifier)))))

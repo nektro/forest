@@ -1,0 +1,376 @@
+==================
+Elements of a row
+==================
+
+[a -b]
+[a - b c]
+[a-b c]
+[a == b c]
+[f (x)]
+[f(x) y]
+[a [b]]
+
+---
+
+(source_file
+  (matrix_expression
+    (matrix_row
+      (identifier)
+      (unary_expression
+        operator: (operator)
+        operand: (identifier))))
+  (matrix_expression
+    (matrix_row
+      (binary_expression
+        left: (identifier)
+        operator: (operator)
+        right: (identifier))
+      (identifier)))
+  (matrix_expression
+    (matrix_row
+      (binary_expression
+        left: (identifier)
+        operator: (operator)
+        right: (identifier))
+      (identifier)))
+  (matrix_expression
+    (matrix_row
+      (binary_expression
+        left: (identifier)
+        operator: (operator)
+        right: (identifier))
+      (identifier)))
+  (matrix_expression
+    (matrix_row
+      (identifier)
+      (parenthesized_expression
+        (identifier))))
+  (matrix_expression
+    (matrix_row
+      (call_expression
+        function: (identifier)
+        arguments: (argument_list
+          (identifier)))
+      (identifier)))
+  (matrix_expression
+    (matrix_row
+      (identifier)
+      (vector_expression
+        (identifier)))))
+
+==================
+Colons and symbols in a row
+==================
+
+[a :b]
+[1:2 3]
+x[1 : n]
+
+---
+
+(source_file
+  (matrix_expression
+    (matrix_row
+      (identifier)
+      (quote_expression
+        (identifier))))
+  (matrix_expression
+    (matrix_row
+      (range_expression
+        left: (integer_literal)
+        right: (integer_literal))
+      (integer_literal)))
+  (index_expression
+    value: (identifier)
+    index: (vector_expression
+      (range_expression
+        left: (integer_literal)
+        right: (identifier)))))
+
+==================
+Rows
+==================
+
+[1 2; 3 4]
+[1 2
+ 3 4]
+[a;; b]
+
+---
+
+(source_file
+  (matrix_expression
+    (matrix_row
+      (integer_literal)
+      (integer_literal))
+    (matrix_row
+      (integer_literal)
+      (integer_literal)))
+  (matrix_expression
+    (matrix_row
+      (integer_literal)
+      (integer_literal))
+    (matrix_row
+      (integer_literal)
+      (integer_literal)))
+  (matrix_expression
+    (matrix_row
+      (identifier))
+    (matrix_row
+      (identifier))))
+
+==================
+Vectors over several lines
+==================
+
+[
+  1,
+  2,
+]
+
+---
+
+(source_file
+  (vector_expression
+    (integer_literal)
+    (integer_literal)))
+
+==================
+Macro arguments
+==================
+
+@m a -b
+@m a - b
+@show x == 1 y
+@m
+@m(a, b) + c
+
+---
+
+(source_file
+  (macrocall_expression
+    macro: (macro_identifier)
+    arguments: (macro_argument_list
+      (identifier)
+      (unary_expression
+        operator: (operator)
+        operand: (identifier))))
+  (macrocall_expression
+    macro: (macro_identifier)
+    arguments: (macro_argument_list
+      (binary_expression
+        left: (identifier)
+        operator: (operator)
+        right: (identifier))))
+  (macrocall_expression
+    macro: (macro_identifier)
+    arguments: (macro_argument_list
+      (binary_expression
+        left: (identifier)
+        operator: (operator)
+        right: (integer_literal))
+      (identifier)))
+  (macrocall_expression
+    macro: (macro_identifier))
+  (binary_expression
+    left: (macrocall_expression
+      macro: (macro_identifier)
+      arguments: (argument_list
+        (identifier)
+        (identifier)))
+    operator: (operator)
+    right: (identifier)))
+
+==================
+A macro in a comprehension
+==================
+
+[@m x for x in xs]
+
+---
+
+(source_file
+  (comprehension_expression
+    (generator
+      body: (macrocall_expression
+        macro: (macro_identifier)
+        arguments: (macro_argument_list
+          (identifier)))
+      (for_clause
+        (for_binding
+          left: (identifier)
+          right: (identifier))))))
+
+==================
+A loop as a macro argument
+==================
+
+@threads :static for i in 1:n
+  f(i)
+end
+
+---
+
+(source_file
+  (macrocall_expression
+    macro: (macro_identifier)
+    arguments: (macro_argument_list
+      (quote_expression
+        (identifier))
+      (for_statement
+        (for_binding
+          left: (identifier)
+          right: (range_expression
+            left: (integer_literal)
+            right: (identifier)))
+        body: (block
+          (call_expression
+            function: (identifier)
+            arguments: (argument_list
+              (identifier))))))))
+
+==================
+Newlines in parentheses are whitespace
+==================
+
+(a
+  + b)
+f(x)
+if (a &&
+    b
+   )
+  c
+end
+
+---
+
+(source_file
+  (parenthesized_expression
+    (binary_expression
+      left: (identifier)
+      operator: (operator)
+      right: (identifier)))
+  (call_expression
+    function: (identifier)
+    arguments: (argument_list
+      (identifier)))
+  (if_statement
+    condition: (parenthesized_expression
+      (binary_expression
+        left: (identifier)
+        operator: (operator)
+        right: (identifier)))
+    body: (block
+      (identifier))))
+
+==================
+A newline ends a statement
+==================
+
+a
+-b
+a +
+b
+
+---
+
+(source_file
+  (identifier)
+  (unary_expression
+    operator: (operator)
+    operand: (identifier))
+  (binary_expression
+    left: (identifier)
+    operator: (operator)
+    right: (identifier)))
+
+==================
+A clause on the next line
+==================
+
+any(f(x)
+    for x in xs if x > 1)
+
+---
+
+(source_file
+  (call_expression
+    function: (identifier)
+    arguments: (argument_list
+      (generator
+        body: (call_expression
+          function: (identifier)
+          arguments: (argument_list
+            (identifier)))
+        (for_clause
+          (for_binding
+            left: (identifier)
+            right: (identifier)))
+        (if_clause
+          condition: (binary_expression
+            left: (identifier)
+            operator: (operator)
+            right: (integer_literal)))))))
+
+==================
+Several statements on a line
+==================
+
+a; b; c = 1
+
+---
+
+(source_file
+  (identifier)
+  (identifier)
+  (assignment
+    left: (identifier)
+    right: (integer_literal)))
+
+==================
+Blocks on one line
+==================
+
+begin a end
+for i in xs f(i) end
+if a b else c end
+try a() catch e e end
+struct A x::Int end
+
+---
+
+(source_file
+  (compound_statement
+    body: (block
+      (identifier)))
+  (for_statement
+    (for_binding
+      left: (identifier)
+      right: (identifier))
+    body: (block
+      (call_expression
+        function: (identifier)
+        arguments: (argument_list
+          (identifier)))))
+  (if_statement
+    condition: (identifier)
+    body: (block
+      (identifier))
+    alternative: (else_clause
+      body: (block
+        (identifier))))
+  (try_statement
+    body: (block
+      (call_expression
+        function: (identifier)
+        arguments: (argument_list)))
+    (catch_clause
+      exception: (identifier)
+      body: (block
+        (identifier))))
+  (struct_definition
+    name: (identifier)
+    body: (block
+      (typed_expression
+        value: (identifier)
+        type: (identifier)))))

@@ -1,0 +1,250 @@
+==================
+Integers
+==================
+
+1
+1_000
+0xff
+0b101
+0o17
+
+---
+
+(source_file
+  (integer_literal)
+  (integer_literal)
+  (integer_literal)
+  (integer_literal)
+  (integer_literal))
+
+==================
+Floats
+==================
+
+1.0
+1.
+.5
+1e10
+1.5e-3
+2f0
+0x1p3
+1.5f0
+
+---
+
+(source_file
+  (float_literal)
+  (float_literal)
+  (float_literal)
+  (float_literal)
+  (float_literal)
+  (float_literal)
+  (float_literal)
+  (float_literal))
+
+==================
+Characters
+==================
+
+'a'
+'\n'
+'\''
+'\u2200'
+'∀'
+'"'
+
+---
+
+(source_file
+  (character_literal)
+  (character_literal)
+  (character_literal)
+  (character_literal)
+  (character_literal)
+  (character_literal))
+
+==================
+Strings
+==================
+
+""
+"a b"
+"a\tb\""
+"a $b c"
+"$(f("x"))"
+
+---
+
+(source_file
+  (string_literal)
+  (string_literal
+    (content))
+  (string_literal
+    (content)
+    (escape_sequence)
+    (content)
+    (escape_sequence))
+  (string_literal
+    (content)
+    (string_interpolation
+      (identifier))
+    (content))
+  (string_literal
+    (string_interpolation
+      (call_expression
+        function: (identifier)
+        arguments: (argument_list
+          (string_literal
+            (content)))))))
+
+==================
+Triple-quoted strings
+==================
+
+"""
+a "b" $c
+"""
+"""a ""b"" c"""
+
+---
+
+(source_file
+  (string_literal
+    (content)
+    (string_interpolation
+      (identifier))
+    (content))
+  (string_literal
+    (content)))
+
+==================
+Prefixed strings
+==================
+
+r"a\d+"i
+raw"\""
+b"x"
+r"""a "b" """
+Markdown.md"# hi"
+v"1.2"
+
+---
+
+(source_file
+  (prefixed_string_literal
+    prefix: (identifier)
+    (content)
+    suffix: (identifier))
+  (prefixed_string_literal
+    prefix: (identifier)
+    (content))
+  (prefixed_string_literal
+    prefix: (identifier)
+    (content))
+  (prefixed_string_literal
+    prefix: (identifier)
+    (content))
+  (prefixed_string_literal
+    prefix: (field_expression
+      value: (identifier)
+      field: (identifier))
+    (content))
+  (prefixed_string_literal
+    prefix: (identifier)
+    (content)))
+
+==================
+Commands
+==================
+
+`ls -l $dir`
+```
+echo `a`
+```
+
+---
+
+(source_file
+  (command_literal
+    (content)
+    (string_interpolation
+      (identifier)))
+  (command_literal
+    (content)))
+
+==================
+Identifiers
+==================
+
+α
+x′
+push!
+_
+∇f
+var"a b"
+x₂
+🐢
+
+---
+
+(source_file
+  (identifier)
+  (identifier)
+  (identifier)
+  (identifier)
+  (identifier)
+  (identifier)
+  (identifier)
+  (identifier))
+
+==================
+Booleans
+==================
+
+true
+false
+
+---
+
+(source_file
+  (boolean_literal)
+  (boolean_literal))
+
+==================
+Comments
+==================
+
+a # b
+#= c =#
+#= d #= e =# f =#
+#
+x #= y =# + z
+
+---
+
+(source_file
+  (identifier)
+  (line_comment)
+  (block_comment)
+  (block_comment)
+  (line_comment)
+  (binary_expression
+    left: (identifier)
+    (block_comment)
+    operator: (operator)
+    right: (identifier)))
+
+==================
+Hash signs in strings
+==================
+
+"a # b"
+"#= a"
+
+---
+
+(source_file
+  (string_literal
+    (content))
+  (string_literal
+    (content)))

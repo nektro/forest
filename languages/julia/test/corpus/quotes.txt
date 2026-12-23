@@ -1,0 +1,176 @@
+==================
+Symbols
+==================
+
+:a
+:+
+:(==)
+:end
+:var"a b"
+:a => 1
+
+---
+
+(source_file
+  (quote_expression
+    (identifier))
+  (quote_expression
+    (operator))
+  (quote_expression
+    (parenthesized_expression
+      (operator)))
+  (quote_expression
+    (identifier))
+  (quote_expression
+    (identifier))
+  (binary_expression
+    left: (quote_expression
+      (identifier))
+    operator: (operator)
+    right: (integer_literal)))
+
+==================
+Quoted expressions
+==================
+
+:(a + b)
+:(a, b)
+:(x = 1; y)
+:()
+:(::)
+
+---
+
+(source_file
+  (quote_expression
+    (parenthesized_expression
+      (binary_expression
+        left: (identifier)
+        operator: (operator)
+        right: (identifier))))
+  (quote_expression
+    (parenthesized_expression
+      (open_tuple
+        (identifier)
+        (identifier))))
+  (quote_expression
+    (parenthesized_expression
+      (assignment
+        left: (identifier)
+        right: (integer_literal))
+      (identifier)))
+  (quote_expression
+    (parenthesized_expression))
+  (quote_expression
+    (parenthesized_expression)))
+
+==================
+Interpolation
+==================
+
+:($x + $(f(y)))
+$x.a
+function $name(x) end
+
+---
+
+(source_file
+  (quote_expression
+    (parenthesized_expression
+      (binary_expression
+        left: (interpolation_expression
+          (identifier))
+        operator: (operator)
+        right: (interpolation_expression
+          (parenthesized_expression
+            (call_expression
+              function: (identifier)
+              arguments: (argument_list
+                (identifier))))))))
+  (field_expression
+    value: (interpolation_expression
+      (identifier))
+    field: (identifier))
+  (function_definition
+    signature: (call_expression
+      function: (interpolation_expression
+        (identifier))
+      arguments: (argument_list
+        (identifier)))))
+
+==================
+Quote blocks
+==================
+
+quote
+  a
+  $b
+end
+
+---
+
+(source_file
+  (quote_statement
+    body: (block
+      (identifier)
+      (interpolation_expression
+        (identifier)))))
+
+==================
+Macro calls
+==================
+
+@inline f(x) = x
+@m(a, b)
+Base.@kwdef struct A
+  x = 1
+end
+@. a + b
+@A.m x
+@doc "x" f
+
+---
+
+(source_file
+  (macrocall_expression
+    macro: (macro_identifier)
+    arguments: (macro_argument_list
+      (assignment
+        left: (call_expression
+          function: (identifier)
+          arguments: (argument_list
+            (identifier)))
+        right: (identifier))))
+  (macrocall_expression
+    macro: (macro_identifier)
+    arguments: (argument_list
+      (identifier)
+      (identifier)))
+  (macrocall_expression
+    macro: (field_expression
+      value: (identifier)
+      field: (macro_identifier))
+    arguments: (macro_argument_list
+      (struct_definition
+        name: (identifier)
+        body: (block
+          (assignment
+            left: (identifier)
+            right: (integer_literal))))))
+  (macrocall_expression
+    macro: (macro_identifier)
+    arguments: (macro_argument_list
+      (binary_expression
+        left: (identifier)
+        operator: (operator)
+        right: (identifier))))
+  (macrocall_expression
+    macro: (macro_identifier)
+    arguments: (macro_argument_list
+      (identifier)))
+  (macrocall_expression
+    macro: (macro_identifier)
+    arguments: (macro_argument_list
+      (string_literal
+        (content))
+      (identifier))))

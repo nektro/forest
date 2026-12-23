@@ -27,6 +27,7 @@ The demo is at https://nektro.github.io/forest/.
 | HTML | [languages/html](languages/html) | none |
 | Java | [languages/java](languages/java) | none |
 | JSON (and JSONC, JSON Lines) | [languages/json](languages/json) | none |
+| Julia (1.12) | [languages/julia](languages/julia) | none |
 | Justfile | [languages/just](languages/just) | none |
 | KDL (2.0, and 1.0) | [languages/kdl](languages/kdl) | none |
 | Kotlin | [languages/kotlin](languages/kotlin) | none |
