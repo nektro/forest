@@ -82,10 +82,9 @@ for (const entry of (await readdir(languagesDir)).sort()) {
 
   for (const grammar of config.grammars) {
     const grammarDir = join(dir, grammar.path ?? ".");
-    console.log(`grammar  ${grammar.name}`);
+    console.log(`generate  ${grammar.name}`);
     const grammarJson = join(grammarDir, "src/grammar.json");
     await $`${compiler} grammar ${join(grammarDir, "grammar.js")} ${grammarJson}`.quiet();
-    console.log(`node-types  ${grammar.name}`);
     await $`${compiler} node-types ${grammarJson} ${join(grammarDir, "src/node-types.json")}`.quiet();
     const wasm = `tree-sitter-${grammar.name}.wasm`;
     console.log(`wasm      ${wasm}`);
