@@ -20,7 +20,7 @@ jobs:
           working-directory: compiler
 
       - run: bun ci
-      - run: bun run build:debug
+      - run: bun run build
 
       - uses: peaceiris/actions-gh-pages@v4
         with:

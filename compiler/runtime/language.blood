@@ -62,6 +62,8 @@ pub struct LexTable {
     /// Where the end of the text leads, and bytes that are not UTF-8.
     pub at_end: Vec<u32> = []
     pub on_invalid: Vec<u32> = []
+    /// Where half of a surrogate pair leads. Only UTF-16 can have those, which is not read here.
+    pub on_surrogate: Vec<u32> = []
     /// 128 for each state.
     pub ascii: Vec<u32> = []
     /// The other characters: `ranges[starts[s]..starts[s + 1]]`, in order.
@@ -92,6 +94,8 @@ pub struct Language {
 
     /// By production: what its children are called, or 0. The first has none.
     pub aliases: Vec<Vec<u32>> = []
+    /// How many children the longest production has. The C parser's rows of aliases are that long.
+    pub longest_production: u32 = 0
     /// By production, ordered by field.
     pub field_maps: Vec<Vec<FieldEntry>> = []
 
@@ -115,8 +119,8 @@ pub struct Language {
     /// By state. The lexer state is `NONE` if no token can follow.
     pub lex_states: Vec<u32> = []
     pub reserved_ids: Vec<u32> = []
-    /// Whether no state before it had the same items.
-    pub primary: Vec<bool> = []
+    /// The first state with the same items.
+    pub primary: Vec<u32> = []
     /// Sets of words that are not identifiers.
     pub reserved: Vec<Vec<u32>> = []
     pub lexer: LexTable

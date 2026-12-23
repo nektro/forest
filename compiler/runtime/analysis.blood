@@ -127,7 +127,7 @@ priv fn Analysis.walk_tables(mut a: Analysis, l: Language) {
                 a.moves.push((sym, cell))
                 if state == 0 { continue }
                 if cell != state { add_predecessor(mut before[cell], state) }
-                if !l.primary[state] { continue }
+                if l.primary[state].to_u64() != state.to_u64() { continue }
                 for name in l.all_names[sym] {
                     let g = a.find(name)
                     if g == NONE { continue }

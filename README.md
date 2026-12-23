@@ -41,11 +41,11 @@ A bundle of tree-sitter grammars.
 | YAML (1.2) | [languages/yaml](languages/yaml) | none |
 | Zig | [languages/zig](languages/zig) | none |
 
-[compiler](compiler) is a port of tree-sitter itself to [Blood](https://github.com/anomalyco/blood). It generates the parsers for the web build, and uses the languages above as a test suite.
+[compiler](compiler) is a port of tree-sitter itself to [Blood](https://github.com/anomalyco/blood). It makes the WebAssembly modules for the web build, and uses the languages above as a test suite.
 
 ## On the web
 
-`bun run build:debug` writes a self-contained web package to `dist/`:
+`bun run build` writes a self-contained web package to `dist/`:
 
 | File | What it is |
 | --- | --- |
@@ -115,18 +115,16 @@ The page must be served over HTTP(S); browsers will not fetch the `.wasm` from `
 
 ### Building
 
-Needs [bun](https://bun.sh), [Blood](https://github.com/anomalyco/blood) 0.0.19 and the
-`tree-sitter` CLI. Blood builds [compiler](compiler), which generates the parsers, and the CLI
-compiles them to wasm. On a Mac with clang older than 16, Blood also needs
-[Zig](https://ziglang.org). The first wasm build
-downloads wasi-sdk into `~/.cache/tree-sitter`.
+Needs [bun](https://bun.sh) and [Blood](https://github.com/anomalyco/blood) 0.0.19. Blood builds
+[compiler](compiler), which turns the grammars into wasm. On a Mac with clang older than 16, Blood
+also needs [Zig](https://ziglang.org).
 
 ```bash
 bun install
 ```
 
 ```bash
-bun run build:debug
+bun run build
 ```
 
 ```bash
@@ -139,9 +137,9 @@ bun run serve
 
 The build has no per-language code. It picks up every `languages/*/tree-sitter.json` and, for each grammar in it:
 
-- regenerates `src/parser.c` from `src/grammar.json` with [compiler](compiler) when needed and builds `tree-sitter-<name>.wasm`
+- builds `tree-sitter-<name>.wasm` from `src/grammar.json` with [compiler](compiler)
 - bundles its queries: the paths `tree-sitter.json` lists, or else `queries/<kind>.scm` if it exists
 - takes `title`, `scope` and `file-types` for `Forest.languageForFile`
 - puts every file in `examples/` on the demo page
 
-The web-tree-sitter version in `package.json` should match the `tree-sitter` CLI's version, which sets the grammar ABI.
+The web-tree-sitter version in `package.json` must support grammar ABI 15, which [compiler](compiler) writes.

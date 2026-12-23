@@ -15,7 +15,7 @@ pub fn language_of(g: Grammar, t: Tables, infos: Vec<VariableInfo>) -> ts.rt.Lan
     let r = named_renderer(g, t, infos)
     let rank = symbol_ranks(r, t.parse)
     let l = ts.rt.Language { name: g.text(g.name), lexer: ts.rt.LexTable {}, keywords: ts.rt.LexTable {} }
-    if g.externals.len() > 0 { reject("Grammars with external scanners can be generated, but not run.")? }
+    if g.externals.len() > 0 { reject("Grammars with external scanners can only be generated as C.")? }
 
     l.symbol_count = t.parse.symbols.len().to_u32()
     l.token_count = count_tokens(g, t.parse).to_u32()
@@ -54,6 +54,7 @@ pub fn language_of(g: Grammar, t: Tables, infos: Vec<VariableInfo>) -> ts.rt.Lan
         for id in s.subtypes { subtypes.push(numbers.lookup(id) ?? 0) }
         l.supertypes.push((numbers.lookup(s.id) ?? 0, move subtypes))
     }
+    l.longest_production = t.parse.max_alias_len
     for info in t.parse.infos {
         let aliases: Vec<u32> = []
         for a in info.aliases { aliases.push(if a == 0 { 0 } else { numbers.lookup(r.alias_id(a)) ?? 0 }) }
@@ -137,8 +138,8 @@ priv fn add_states(mut l: ts.rt.Language, r: Renderer, t: ParseTable, rank: Vec<
     let cores = Memo.new()
     for i in 0..t.states.len() {
         let core = t.states[i].core.to_u64()
-        l.primary.push(cores.get(core) == NONE32)
-        cores.put(core, i.to_u32())
+        if cores.get(core) == NONE32 { cores.put(core, i.to_u32()) }
+        l.primary.push(cores.get(core))
     }
 
     let set_ids = Memo.new()
@@ -156,9 +157,10 @@ priv fn add_states(mut l: ts.rt.Language, r: Renderer, t: ParseTable, rank: Vec<
 }
 
 /// What the C lexer sees where there is no character: the value 0 at the end of the text, but
-/// also for a NUL, and -1 for bytes that are not UTF-8. Conditions can hold for them by accident.
+/// also for a NUL, -1 for bytes that are not UTF-8, and in UTF-16 the halves of surrogate pairs.
+/// Conditions can hold for them by accident.
 @derive(Copy, Eq)
-enum Odd { End, Nul, Invalid }
+enum Odd { End, Nul, Invalid, Surrogate }
 
 priv fn add_lexer(mut out: ts.rt.LexTable, t: Tables, states: Vec<LexState>, rank: Vec<u32>) {
     for s in states {
@@ -166,8 +168,8 @@ priv fn add_lexer(mut out: ts.rt.LexTable, t: Tables, states: Vec<LexState>, ran
         let mapped = mapped_count(s)
         let base = out.ascii.len()
         for _ in 0..128 { out.ascii.push(ts.rt.NONE) }
-        let odd: Vec<u32> = [ts.rt.NONE, ts.rt.NONE, ts.rt.NONE]
-        let kinds: [Odd; 3] = [.End, .Nul, .Invalid]
+        let odd: Vec<u32> = [ts.rt.NONE, ts.rt.NONE, ts.rt.NONE, ts.rt.NONE]
+        let kinds: [Odd; 4] = [.End, .Nul, .Invalid, .Surrogate]
         let others: Vec<(u32, u32, u32)> = []
         let done = CharSet.new()
         for i in 0..s.to.len() {
@@ -180,9 +182,9 @@ priv fn add_lexer(mut out: ts.rt.LexTable, t: Tables, states: Vec<LexState>, ran
                 }
                 if last >= 128 { others.push((if first < 128 { 128 } else { first }, last, next)) }
             }
-            for k in 0..3 {
+            for k in 0..4 {
                 if odd[k] != ts.rt.NONE { continue }
-                let holds = if i < mapped { kinds[k] != .Invalid && s.chars[i].contains(0) } else { condition_of(t, s.chars[i], done).holds(t, kinds[k]) }
+                let holds = if i < mapped { (kinds[k] == .End || kinds[k] == .Nul) && s.chars[i].contains(0) } else { condition_of(t, s.chars[i], done).holds(t, kinds[k]) }
                 if holds { odd[k] = next }
             }
             done = done.union(s.chars[i])
@@ -190,6 +192,7 @@ priv fn add_lexer(mut out: ts.rt.LexTable, t: Tables, states: Vec<LexState>, ran
         out.at_end.push(if s.eof != NONE32 { s.eof << 1u32 } else { odd[0] })
         out.ascii[base] = odd[1]
         out.on_invalid.push(odd[2])
+        out.on_surrogate.push(odd[3])
         others.sort_by { a, b => a.0.cmp(b.0) }
         for (first, last, next) in others { out.ranges.push(ts.rt.CharRange { first, last, next }) }
         out.starts.push(out.ranges.len().to_u32())
@@ -199,7 +202,7 @@ priv fn add_lexer(mut out: ts.rt.LexTable, t: Tables, states: Vec<LexState>, ran
 priv fn Condition.holds(c: Condition, t: Tables, odd: Odd) -> bool {
     let positive = c.large != NONE32 || !c.asserted.is_empty()
     if positive {
-        let yes = c.large != NONE32 && odd == .Nul && t.lex.large[c.large].chars.contains(0)
+        let yes = c.large != NONE32 && (odd == .Nul || odd == .Surrogate) && includes(t.lex.large[c.large].chars, odd)
         if !yes && !c.asserted.is_empty() {
             yes = if c.asserted.contains(CHAR_END - 1) { excludes(c.asserted.negate().union(CharSet.of(0)), odd) } else { includes(c.asserted, odd) }
         }
@@ -210,6 +213,7 @@ priv fn Condition.holds(c: Condition, t: Tables, odd: Odd) -> bool {
 
 /// Whether the condition that the lookahead is in a set holds.
 priv fn includes(chars: CharSet, odd: Odd) -> bool {
+    if odd == .Surrogate { return spans_surrogates(chars) }
     for (first, last) in chars.scalar_ranges() {
         if first == 0 && odd != .End && (odd == .Nul || last > 0) { return true }
     }
@@ -218,8 +222,17 @@ priv fn includes(chars: CharSet, odd: Odd) -> bool {
 
 /// Whether the condition that the lookahead is not in a set holds.
 priv fn excludes(chars: CharSet, odd: Odd) -> bool {
+    if odd == .Surrogate { return !spans_surrogates(chars) }
     for (first, last) in chars.scalar_ranges() {
         if first == 0 && (odd != .Invalid || last > 1) { return false }
     }
     true
+}
+
+/// Whether the C lexer writes a range that has the surrogates inside.
+priv fn spans_surrogates(chars: CharSet) -> bool {
+    for (first, last) in chars.scalar_ranges() {
+        if first < 0xD800 && last > 0xDFFF { return true }
+    }
+    false
 }

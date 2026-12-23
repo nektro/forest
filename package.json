@@ -14,7 +14,6 @@
   ],
   "scripts": {
     "build": "bun web/build.ts",
-    "build:debug": "bun web/build.ts --debug",
     "serve": "bun web/serve.ts"
   },
   "devDependencies": {

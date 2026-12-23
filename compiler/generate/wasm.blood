@@ -1,0 +1,875 @@
+namespace ts.gen
+
+// A language as a WebAssembly module, of the kind that web-tree-sitter loads: position-independent,
+// with a `dylink.0` section, as Emscripten's side modules are. Its memory holds the same tables as
+// the C parser. The lexers are tables as well here, and one function that runs them.
+
+/// In the lexer's tables: no token, or no transition.
+const NOWHERE: u32 = 0xFFFF
+
+/// The module's data. Places are relative to where the module is put in memory.
+struct Memory {
+    bytes: Vec<u8> = []
+    /// Places of pointers, and where they point.
+    pointers: Vec<(u32, u32)> = []
+}
+
+priv fn Memory.here(m: Memory) -> u32 { m.bytes.len().to_u32() }
+
+/// Start something new, whose place must be a multiple of `size`.
+priv fn Memory.align(mut m: Memory, size: u32) -> u32 {
+    while m.here() % size != 0 { m.bytes.push(0) }
+    m.here()
+}
+
+priv fn Memory.u8(mut m: Memory, x: u32) { m.bytes.push((x & 0xFF).to_u8()) }
+
+priv fn Memory.u16(mut m: Memory, x: u32) {
+    m.u8(x)
+    m.u8(x >> 8u32)
+}
+
+priv fn Memory.u32(mut m: Memory, x: u32) {
+    m.u16(x)
+    m.u16(x >> 16u32)
+}
+
+priv fn Memory.bool(mut m: Memory, x: bool) { m.u8(if x { 1 } else { 0 }) }
+
+priv fn Memory.pointer(mut m: Memory, to: u32) {
+    m.pointers.push((m.here(), to))
+    m.u32(0)
+}
+
+priv fn Memory.text(mut m: Memory, text: str) -> u32 {
+    let at = m.here()
+    for i in 0..text.len() { m.bytes.push(text.byte(i)) }
+    m.u8(0)
+    at
+}
+
+/// An array of pointers to texts.
+priv fn Memory.texts(mut m: Memory, texts: Vec<str>) -> u32 {
+    let places: Vec<u32> = []
+    for t in texts { places.push(m.text(t)) }
+    let at = m.align(4)
+    for p in places { m.pointer(p) }
+    at
+}
+
+/// Write a language as a WebAssembly module.
+pub fn render_wasm(l: ts.rt.Language, version: (u32, u32, u32)) -> Vec<u8> fails { GenError } {
+    let m = Memory {}
+    let main = add_lex_table(mut m, l.lexer)?
+    let keywords = if l.word == 0 { 0 } else { add_lex_table(mut m, l.keywords)? }
+    let language = add_language(mut m, l, version)?
+    let list = m.align(4)
+    let pointers = std.mem.replace(mut m.pointers, [])
+    for (from, to) in pointers {
+        m.u32(from)
+        m.u32(to)
+    }
+    module_of(l, m, Places { main, keywords, language, pointers: list, pointers_end: m.here() })
+}
+
+// ---- The language ----------------------------------------------------------------------------------
+
+/// Add the tables, and the `TSLanguage` that points to them. Returns the place of that.
+priv fn add_language(mut m: Memory, l: ts.rt.Language, version: (u32, u32, u32)) -> u32 fails { GenError } {
+    let states = l.state_count()
+    let names = m.texts(l.names)
+    let name = m.text(l.name)
+
+    let metadata = m.here()
+    for s in l.infos {
+        m.bool(s.visible)
+        m.bool(s.named)
+        m.bool(s.supertype)
+    }
+    let public = m.align(2)
+    for s in l.infos { m.u16(s.public) }
+    let alias_map = m.here()
+    for s in 0..l.all_names.len() {
+        if l.all_names[s].len() < 2 { continue }
+        m.u16(s.to_u32())
+        m.u16(l.all_names[s].len().to_u32())
+        for x in l.all_names[s] { m.u16(x) }
+    }
+    m.u16(0)
+
+    let aliases = m.here()
+    for a in l.aliases {
+        for i in 0..l.longest_production.to_u64() { m.u16(if i < a.len() { a[i] } else { 0 }) }
+    }
+
+    let field_names: u32 = 0
+    let slices: u32 = 0
+    let entries: u32 = 0
+    if l.fields.len() > 1 {
+        field_names = add_field_names(mut m, l)
+        slices = m.here()
+        let index: u32 = 0
+        for map in l.field_maps {
+            m.u16(if map.len() == 0 { 0 } else { index })
+            m.u16(map.len().to_u32())
+            index += map.len().to_u32()
+        }
+        if index > 0xFFFF { reject("There are too many fields in productions")? }
+        entries = m.here()
+        for map in l.field_maps {
+            for f in map {
+                m.u16(f.field)
+                m.u8(f.child)
+                m.bool(f.inherited)
+            }
+        }
+    }
+
+    let modes = m.align(2)
+    for i in 0..states.to_u64() {
+        m.u16(l.lex_states[i])
+        m.u16(0)
+        m.u16(l.reserved_ids[i])
+    }
+    let primary = m.here()
+    for i in 0..states.to_u64() { m.u16(l.primary[i]) }
+
+    let longest_set: u64 = 0
+    for set in l.reserved { if set.len() > longest_set { longest_set = set.len() } }
+    let reserved = m.here()
+    for set in l.reserved {
+        for i in 0..longest_set { m.u16(if i < set.len() { set[i] } else { 0 }) }
+    }
+
+    let supertypes = m.here()
+    let last_supertype: u32 = 0
+    for (s, _) in l.supertypes {
+        m.u16(s)
+        if s > last_supertype { last_supertype = s }
+    }
+    let super_slices = m.here()
+    if l.supertypes.len() > 0 {
+        let of: Vec<(u32, u32)> = Vec.filled(last_supertype.to_u64() + 1, (0, 0))
+        let index: u32 = 0
+        for (s, subtypes) in l.supertypes {
+            of[s] = (index, subtypes.len().to_u32())
+            index += subtypes.len().to_u32()
+        }
+        for (first, count) in of {
+            m.u16(first)
+            m.u16(count)
+        }
+    }
+    let super_entries = m.here()
+    for (_, subtypes) in l.supertypes { for s in subtypes { m.u16(s) } }
+
+    let actions = add_actions(mut m, l)?
+    let dense = m.here()
+    for state in 0..l.large_states.to_u64() {
+        for s in 0..l.symbol_count.to_u64() { m.u16(table_value(l, l.dense[state * l.symbol_count.to_u64() + s], s.to_u32())) }
+    }
+    let has_small = states > l.large_states
+    let starts: Vec<u32> = []
+    let small = m.here()
+    for state in l.large_states..states {
+        starts.push((m.here() - small) / 2)
+        add_small_state(mut m, l, state)
+    }
+    let small_map = m.align(4)
+    for s in starts { m.u32(s) }
+
+    let at = m.here()
+    m.u32(15)
+    m.u32(l.symbol_count)
+    m.u32(l.names.len().to_u32() - l.symbol_count)
+    m.u32(l.token_count)
+    m.u32(0)
+    m.u32(states)
+    m.u32(l.large_states)
+    m.u32(l.aliases.len().to_u32())
+    m.u32(l.fields.len().to_u32() - 1)
+    m.u32(l.longest_production)
+    m.pointer(dense)
+    for p in [small, small_map] { if has_small { m.pointer(p) } else { m.u32(0) } }
+    m.pointer(actions)
+    m.pointer(names)
+    for p in [field_names, slices, entries] { if l.fields.len() > 1 { m.pointer(p) } else { m.u32(0) } }
+    m.pointer(metadata)
+    m.pointer(public)
+    m.pointer(alias_map)
+    m.pointer(aliases)
+    m.pointer(modes)
+    // Functions have numbers, which are relative as well. They are filled in with the pointers.
+    m.u32(0)
+    m.u32(0)
+    m.u32(l.word)
+    // There is no external scanner.
+    for _ in 0..7 { m.u32(0) }
+    m.pointer(primary)
+    m.pointer(name)
+    if l.reserved.len() > 1 { m.pointer(reserved) } else { m.u32(0) }
+    m.u32(longest_set.to_u32())
+    m.u32(l.supertypes.len().to_u32())
+    for p in [supertypes, super_slices, super_entries] { if l.supertypes.len() > 0 { m.pointer(p) } else { m.u32(0) } }
+    m.u8(version.0)
+    m.u8(version.1)
+    m.u8(version.2)
+    m.u8(0)
+    at
+}
+
+/// Where the lexer functions are in a `TSLanguage`.
+const LEX_FN: u32 = 92
+const KEYWORD_LEX_FN: u32 = 96
+
+/// The first field has no name.
+priv fn add_field_names(mut m: Memory, l: ts.rt.Language) -> u32 {
+    let places: Vec<u32> = []
+    for i in 1..l.fields.len() { places.push(m.text(l.fields[i])) }
+    let at = m.align(4)
+    m.u32(0)
+    for p in places { m.pointer(p) }
+    at
+}
+
+/// Where an action list goes: each one before it has its count first.
+priv fn list_place(l: ts.rt.Language, list: u32) -> u32 { l.action_starts[list] + list }
+
+/// An entry of the parse table: the place of an action list for a token, or else a state.
+priv fn table_value(l: ts.rt.Language, cell: u32, sym: u32) -> u32 { if sym < l.token_count { list_place(l, cell) } else { cell } }
+
+priv fn add_actions(mut m: Memory, l: ts.rt.Language) -> u32 fails { GenError } {
+    let at = m.align(2)
+    for k in 0..l.reusable.len() {
+        if list_place(l, k.to_u32()) >= 0xFFFF { reject("There are more than 65535 parse actions")? }
+        m.u8(l.action_starts[k + 1] - l.action_starts[k])
+        m.bool(l.reusable[k])
+        for _ in 0..3 { m.u16(0) }
+        for i in l.action_starts[k]..l.action_starts[k + 1] {
+            let a = l.actions[i]
+            match a.kind {
+                .Shift => add_shift(mut m, a.to, false, a.is_repetition)
+                .ShiftExtra => add_shift(mut m, 0, true, false)
+                .Reduce => {
+                    m.u8(1)
+                    m.u8(a.count)
+                    m.u16(a.to)
+                    m.u16((a.dynamic & 0xFFFF).to_u32())
+                    m.u16(a.production)
+                }
+                .Accept => {
+                    m.u32(2)
+                    m.u32(0)
+                }
+                .Recover => {
+                    m.u32(3)
+                    m.u32(0)
+                }
+            }
+        }
+    }
+    at
+}
+
+priv fn add_shift(mut m: Memory, to: u32, extra: bool, repetition: bool) {
+    m.u16(0)
+    m.u16(to)
+    m.bool(extra)
+    m.bool(repetition)
+    m.u16(0)
+}
+
+/// Add groups of symbols that do the same: how many there are, and for each one the entry, the
+/// number of symbols, and the symbols. In `scan`, those of a group are next to each other.
+priv fn add_small_state(mut m: Memory, l: ts.rt.Language, state: u32) {
+    let k = state - l.large_states
+    let count_at = m.bytes.len()
+    m.u16(0)
+    let groups: u32 = 0
+    let i = l.starts[k]
+    while i < l.starts[k + 1] {
+        let sym = l.scan[i].to_u32()
+        let value = table_value(l, l.cell(state, sym), sym)
+        let end = i + 1
+        while end < l.starts[k + 1] {
+            let other = l.scan[end].to_u32()
+            if (other < l.token_count) != (sym < l.token_count) || table_value(l, l.cell(state, other), other) != value { break }
+            end += 1
+        }
+        m.u16(value)
+        m.u16(end - i)
+        for x in i..end { m.u16(l.scan[x].to_u32()) }
+        groups += 1
+        i = end
+    }
+    m.bytes[count_at] = (groups & 0xFF).to_u8()
+    m.bytes[count_at + 1] = (groups >> 8u32).to_u8()
+}
+
+// ---- Lexer tables ------------------------------------------------------------------------------------
+
+// A lexer's table starts with the number of states and a class for each ASCII character. Then
+// there is a record for each state:
+//
+//   0  u32  the place of its row: a transition for each class
+//   4  u32  the place of its ranges, for other characters: the first, the last, and a transition
+//   8  u32  how many ranges there are
+//  12  u16  the token that ends there
+//  14  u16  the transitions at the end of the text, on what is not a character, and on half of
+//           a surrogate pair
+//
+// Places are relative to the table. Transitions are `state << 1 | skip`. States often have the
+// same rows or ranges, which are only there once.
+const CLASSES_AT: u32 = 4
+const RECORDS_AT: u32 = 132
+const RECORD_SIZE: u32 = 20
+const RANGE_SIZE: u32 = 12
+
+priv fn add_lex_table(mut m: Memory, t: ts.rt.LexTable) -> u32 fails { GenError } {
+    let states = t.accept.len()
+    if states >= 0x7FFF { reject("The lexer has too many states for a WebAssembly module")? }
+
+    // Characters that lead to the same state from everywhere are in one class.
+    let classes: Map<Vec<u32>, u32> = Map.new()
+    let class_of: Vec<u32> = []
+    let examples: Vec<u64> = []
+    for c in 0..128u64 {
+        let column: Vec<u32> = []
+        for s in 0..states { column.push(t.ascii[s * 128 + c]) }
+        let class = classes.lookup(column) ?? examples.len().to_u32()
+        if class.to_u64() == examples.len() {
+            examples.push(c)
+            classes.insert(move column, class)
+        }
+        class_of.push(class)
+    }
+
+    let parts = Memory {}
+    let base = RECORDS_AT + states.to_u32() * RECORD_SIZE
+    let rows: Map<Vec<u32>, u32> = Map.new()
+    let lists: Map<Vec<u32>, u32> = Map.new()
+    let records: Vec<(u32, u32)> = []
+    for s in 0..states {
+        let list: Vec<u32> = []
+        for i in t.starts[s]..t.starts[s + 1] {
+            let r = t.ranges[i]
+            list.push(r.first)
+            list.push(r.last)
+            list.push(r.next)
+        }
+        let list_at = lists.lookup(list) ?? NONE32
+        if list_at == NONE32 {
+            list_at = base + parts.align(4)
+            for x in list { parts.u32(x) }
+            lists.insert(move list, list_at)
+        }
+        let row: Vec<u32> = []
+        for c in examples { row.push(t.ascii[s * 128 + c]) }
+        let row_at = rows.lookup(row) ?? NONE32
+        if row_at == NONE32 {
+            row_at = base + parts.align(2)
+            for x in row { parts.u16(x) }
+            rows.insert(move row, row_at)
+        }
+        records.push((row_at, list_at))
+    }
+
+    let at = m.align(4)
+    m.u32(states.to_u32())
+    for c in class_of { m.u8(c) }
+    for s in 0..states {
+        m.u32(records[s].0)
+        m.u32(records[s].1)
+        m.u32(t.starts[s + 1] - t.starts[s])
+        m.u16(t.accept[s])
+        m.u16(t.at_end[s])
+        m.u16(t.on_invalid[s])
+        m.u16(t.on_surrogate[s])
+    }
+    for b in parts.bytes { m.bytes.push(b) }
+    at
+}
+
+// ---- The module ----------------------------------------------------------------------------------------
+
+struct Places {
+    main: u32
+    keywords: u32
+    language: u32
+    /// Pairs of the place of a pointer and what it points to.
+    pointers: u32
+    pointers_end: u32
+}
+
+priv fn put_unsigned(mut out: Vec<u8>, x: u32) {
+    let left = x
+    while left >= 128 {
+        out.push(((left & 127) | 128).to_u8())
+        left >>= 7u32
+    }
+    out.push(left.to_u8())
+}
+
+priv fn put_bytes(mut out: Vec<u8>, bytes: Vec<u8>) { for b in bytes { out.push(b) } }
+
+priv fn put_name(mut out: Vec<u8>, name: str) {
+    put_unsigned(mut out, name.len().to_u32())
+    for i in 0..name.len() { out.push(name.byte(i)) }
+}
+
+/// Add something with its size before it.
+priv fn put_sized(mut out: Vec<u8>, bytes: Vec<u8>) {
+    put_unsigned(mut out, bytes.len().to_u32())
+    put_bytes(mut out, bytes)
+}
+
+priv fn put_section(mut out: Vec<u8>, id: u8, bytes: Vec<u8>) {
+    out.push(id)
+    put_sized(mut out, bytes)
+}
+
+const I32: u8 = 0x7F
+const VOID: u8 = 0x40
+
+// Function types.
+const TYPE_ACTION: u32 = 0
+const TYPE_GET: u32 = 1
+const TYPE_LEX: u32 = 2
+const TYPE_MARK: u32 = 3
+const TYPE_EOF: u32 = 4
+const TYPE_RUN: u32 = 5
+const TYPE_ADVANCE: u32 = 6
+
+// Functions, in order. The last one is only there if the language has a word token.
+const FN_LANGUAGE: u32 = 0
+const FN_POINTERS: u32 = 1
+const FN_RUN: u32 = 2
+const FN_LEX: u32 = 3
+
+// Imported globals.
+const MEMORY_BASE: u32 = 0
+const TABLE_BASE: u32 = 1
+
+priv fn module_of(l: ts.rt.Language, m: Memory, at: Places) -> Vec<u8> {
+    let lexers: u32 = if l.word == 0 { 1 } else { 2 }
+    let out: Vec<u8> = [0, 0x61, 0x73, 0x6D, 1, 0, 0, 0]
+
+    // How much memory (a multiple of 4) and how many table slots the module needs.
+    let needs: Vec<u8> = []
+    put_unsigned(mut needs, m.here())
+    needs.push(2)
+    put_unsigned(mut needs, lexers)
+    needs.push(0)
+    let dylink: Vec<u8> = []
+    put_name(mut dylink, "dylink.0")
+    dylink.push(1)
+    put_sized(mut dylink, needs)
+    put_section(mut out, 0, dylink)
+
+    put_section(mut out, 1, [
+        7
+        0x60, 0, 0
+        0x60, 0, 1, I32
+        0x60, 2, I32, I32, 1, I32
+        0x60, 1, I32, 0
+        0x60, 1, I32, 1, I32
+        0x60, 3, I32, I32, I32, 1, I32
+        0x60, 2, I32, I32, 0
+    ])
+
+    let imports: Vec<u8> = [4]
+    put_name(mut imports, "env")
+    put_name(mut imports, "memory")
+    put_bytes(mut imports, [2, 0, 1])
+    put_name(mut imports, "env")
+    put_name(mut imports, "__indirect_function_table")
+    put_bytes(mut imports, [1, 0x70, 0, 0])
+    for name in ["__memory_base", "__table_base"] {
+        put_name(mut imports, "env")
+        put_name(mut imports, name)
+        put_bytes(mut imports, [3, I32, 0])
+    }
+    put_section(mut out, 2, imports)
+
+    let functions: Vec<u8> = []
+    put_unsigned(mut functions, FN_LEX + lexers)
+    for x in [TYPE_GET, TYPE_ACTION, TYPE_RUN] { put_unsigned(mut functions, x) }
+    for _ in 0..lexers { put_unsigned(mut functions, TYPE_LEX) }
+    put_section(mut out, 3, functions)
+
+    let exports: Vec<u8> = [2]
+    put_name(mut exports, "tree_sitter_${l.name}")
+    put_bytes(mut exports, [0, FN_LANGUAGE.to_u8()])
+    put_name(mut exports, "__wasm_apply_data_relocs")
+    put_bytes(mut exports, [0, FN_POINTERS.to_u8()])
+    put_section(mut out, 7, exports)
+
+    // The lexers go into the table.
+    let elements: Vec<u8> = [1, 0, 0x23, TABLE_BASE.to_u8(), 0x0B]
+    put_unsigned(mut elements, lexers)
+    for i in 0..lexers { put_unsigned(mut elements, FN_LEX + i) }
+    put_section(mut out, 9, elements)
+
+    let code: Vec<u8> = []
+    put_unsigned(mut code, FN_LEX + lexers)
+    put_sized(mut code, language_code(at))
+    put_sized(mut code, pointers_code(at, lexers))
+    put_sized(mut code, run_code())
+    put_sized(mut code, lex_code(at.main))
+    if lexers == 2 { put_sized(mut code, lex_code(at.keywords)) }
+    put_section(mut out, 10, code)
+
+    let data: Vec<u8> = [1, 0, 0x23, MEMORY_BASE.to_u8(), 0x0B]
+    put_sized(mut data, m.bytes)
+    put_section(mut out, 11, data)
+    out
+}
+
+/// Code of a function, whose locals are all of type `i32`.
+struct Code { bytes: Vec<u8> }
+
+priv fn Code.new(locals: u32) -> Code {
+    let c = Code { bytes: [] }
+    if locals == 0 {
+        c.bytes.push(0)
+    } else {
+        c.bytes.push(1)
+        put_unsigned(mut c.bytes, locals)
+        c.bytes.push(I32)
+    }
+    c
+}
+
+priv fn Code.op(mut c: Code, op: u8) { c.bytes.push(op) }
+
+priv fn Code.with(mut c: Code, op: u8, x: u32) {
+    c.bytes.push(op)
+    put_unsigned(mut c.bytes, x)
+}
+
+priv fn Code.get(mut c: Code, x: u32) { c.with(0x20, x) }
+priv fn Code.set(mut c: Code, x: u32) { c.with(0x21, x) }
+
+/// Push a number. Constants are signed in WebAssembly.
+priv fn Code.number(mut c: Code, x: u32) {
+    c.bytes.push(0x41)
+    let left = x
+    while left >= 64 {
+        c.bytes.push(((left & 127) | 128).to_u8())
+        left >>= 7u32
+    }
+    c.bytes.push(left.to_u8())
+}
+
+/// Push the address of a place in the module's memory.
+priv fn Code.address(mut c: Code, place: u32) {
+    c.with(0x23, MEMORY_BASE)
+    c.number(place)
+    c.op(ADD)
+}
+
+/// Load from or store to an address on the stack, plus an offset.
+priv fn Code.memory(mut c: Code, op: u8, offset: u32) {
+    c.bytes.push(op)
+    c.bytes.push(if op == LOAD || op == STORE { 2 } else if op == LOAD8 { 0 } else { 1 })
+    put_unsigned(mut c.bytes, offset)
+}
+
+/// Call a function whose number is in the lexer, after its arguments were pushed.
+priv fn Code.call_lexer(mut c: Code, offset: u32, of: u32) {
+    c.get(LEXER)
+    c.memory(LOAD, offset)
+    c.with(0x11, of)
+    c.op(0)
+}
+
+priv fn Code.end(mut c: Code) { c.op(0x0B) }
+
+const BLOCK: u8 = 0x02
+const LOOP: u8 = 0x03
+const IF: u8 = 0x04
+const ELSE: u8 = 0x05
+const GO: u8 = 0x0C
+const GO_IF: u8 = 0x0D
+const RETURN: u8 = 0x0F
+const LOAD: u8 = 0x28
+const LOAD8: u8 = 0x2D
+const LOAD16: u8 = 0x2F
+const STORE: u8 = 0x36
+const STORE16: u8 = 0x3B
+const IS_ZERO: u8 = 0x45
+const EQUAL: u8 = 0x46
+const NOT_EQUAL: u8 = 0x47
+const LESS_SIGNED: u8 = 0x48
+const LESS: u8 = 0x49
+const GREATER: u8 = 0x4B
+const AT_LEAST: u8 = 0x4F
+const ADD: u8 = 0x6A
+const TIMES: u8 = 0x6C
+const AND: u8 = 0x71
+const SHIFT_LEFT: u8 = 0x74
+const SHIFT_RIGHT: u8 = 0x76
+
+priv fn language_code(at: Places) -> Vec<u8> {
+    let c = Code.new(0)
+    c.address(at.language)
+    c.end()
+    c.bytes
+}
+
+/// Fill in all pointers, now that it is known where the module is.
+priv fn pointers_code(at: Places, lexers: u32) -> Vec<u8> {
+    let next: u32 = 0
+    let c = Code.new(1)
+    c.address(at.pointers)
+    c.set(next)
+    c.with(LOOP, VOID.to_u32())
+    c.with(0x23, MEMORY_BASE)
+    c.get(next)
+    c.memory(LOAD, 0)
+    c.op(ADD)
+    c.with(0x23, MEMORY_BASE)
+    c.get(next)
+    c.memory(LOAD, 4)
+    c.op(ADD)
+    c.memory(STORE, 0)
+    c.get(next)
+    c.number(8)
+    c.op(ADD)
+    c.with(0x22, next)
+    c.address(at.pointers_end)
+    c.op(LESS)
+    c.with(GO_IF, 0)
+    c.end()
+    for i in 0..lexers {
+        c.address(at.language + (if i == 0 { LEX_FN } else { KEYWORD_LEX_FN }))
+        c.with(0x23, TABLE_BASE)
+        c.number(i)
+        c.op(ADD)
+        c.memory(STORE, 0)
+    }
+    c.end()
+    c.bytes
+}
+
+/// A lexer, as in `TSLanguage`.
+priv fn lex_code(table: u32) -> Vec<u8> {
+    let c = Code.new(0)
+    c.get(0)
+    c.get(1)
+    c.address(table)
+    c.with(0x10, FN_RUN)
+    c.end()
+    c.bytes
+}
+
+// Parameters and locals of the function that runs a lexer.
+const LEXER: u32 = 0
+const STATE: u32 = 1
+const TABLE: u32 = 2
+const FOUND: u32 = 3
+const CHAR: u32 = 4
+const RECORD: u32 = 5
+/// The next transition, or while looking for it a token or a place.
+const NEXT: u32 = 6
+const LOW: u32 = 7
+const HIGH: u32 = 8
+const MIDDLE: u32 = 9
+
+/// Run the lexer whose table is at an address.
+///
+///     loop {
+///         let record = the record of the state
+///         if record.accept != NOWHERE {
+///             found = 1
+///             lexer.result_symbol = record.accept
+///             lexer.mark_end(lexer)
+///         }
+///         let next = the transition on lexer.lookahead
+///         if next == NOWHERE { return found }
+///         lexer.advance(lexer, next & 1)
+///         state = next >> 1
+///     }
+priv fn run_code() -> Vec<u8> {
+    let c = Code.new(7)
+    c.get(STATE)
+    c.get(TABLE)
+    c.memory(LOAD, 0)
+    c.op(AT_LEAST)
+    c.with(IF, VOID.to_u32())
+    c.number(0)
+    c.op(RETURN)
+    c.end()
+
+    c.with(LOOP, VOID.to_u32())
+    c.get(LEXER)
+    c.memory(LOAD, 0)
+    c.set(CHAR)
+    c.get(TABLE)
+    c.get(STATE)
+    c.number(RECORD_SIZE)
+    c.op(TIMES)
+    c.op(ADD)
+    c.set(RECORD)
+
+    c.get(RECORD)
+    c.memory(LOAD16, RECORDS_AT + 12)
+    c.with(0x22, NEXT)
+    c.number(NOWHERE)
+    c.op(NOT_EQUAL)
+    c.with(IF, VOID.to_u32())
+    c.number(1)
+    c.set(FOUND)
+    c.get(LEXER)
+    c.get(NEXT)
+    c.memory(STORE16, 4)
+    c.get(LEXER)
+    c.call_lexer(12, TYPE_MARK)
+    c.end()
+
+    // ASCII, but at the end of the text the character is 0 too.
+    c.with(BLOCK, VOID.to_u32())
+    c.get(CHAR)
+    c.number(128)
+    c.op(LESS)
+    c.with(IF, VOID.to_u32())
+    c.get(CHAR)
+    c.op(IS_ZERO)
+    c.with(IF, VOID.to_u32())
+    c.get(LEXER)
+    c.call_lexer(24, TYPE_EOF)
+    c.with(IF, VOID.to_u32())
+    c.get(RECORD)
+    c.memory(LOAD16, RECORDS_AT + 14)
+    c.set(NEXT)
+    c.with(GO, 3)
+    c.end()
+    c.end()
+    c.get(TABLE)
+    c.get(RECORD)
+    c.memory(LOAD, RECORDS_AT)
+    c.op(ADD)
+    c.get(TABLE)
+    c.get(CHAR)
+    c.op(ADD)
+    c.memory(LOAD8, CLASSES_AT)
+    c.number(1)
+    c.op(SHIFT_LEFT)
+    c.op(ADD)
+    c.memory(LOAD16, 0)
+    c.set(NEXT)
+    c.with(GO, 1)
+    c.end()
+
+    c.get(CHAR)
+    c.number(0)
+    c.op(LESS_SIGNED)
+    c.with(IF, VOID.to_u32())
+    c.get(RECORD)
+    c.memory(LOAD16, RECORDS_AT + 16)
+    c.set(NEXT)
+    c.with(GO, 1)
+    c.end()
+
+    c.get(CHAR)
+    c.number(11)
+    c.op(SHIFT_RIGHT)
+    c.number(0xD800 >> 11u32)
+    c.op(EQUAL)
+    c.with(IF, VOID.to_u32())
+    c.get(RECORD)
+    c.memory(LOAD16, RECORDS_AT + 18)
+    c.set(NEXT)
+    c.with(GO, 1)
+    c.end()
+
+    // Look for the range in `LOW..HIGH`.
+    c.number(NOWHERE)
+    c.set(NEXT)
+    c.number(0)
+    c.set(LOW)
+    c.get(RECORD)
+    c.memory(LOAD, RECORDS_AT + 8)
+    c.set(HIGH)
+    c.with(LOOP, VOID.to_u32())
+    c.get(LOW)
+    c.get(HIGH)
+    c.op(AT_LEAST)
+    c.with(GO_IF, 1)
+    c.get(TABLE)
+    c.get(RECORD)
+    c.memory(LOAD, RECORDS_AT + 4)
+    c.op(ADD)
+    c.get(LOW)
+    c.get(HIGH)
+    c.op(ADD)
+    c.number(1)
+    c.op(SHIFT_RIGHT)
+    c.with(0x22, MIDDLE)
+    c.number(RANGE_SIZE)
+    c.op(TIMES)
+    c.op(ADD)
+    c.set(NEXT)
+    c.get(CHAR)
+    c.get(NEXT)
+    c.memory(LOAD, 0)
+    c.op(LESS)
+    c.with(IF, VOID.to_u32())
+    c.get(MIDDLE)
+    c.set(HIGH)
+    c.op(ELSE)
+    c.get(CHAR)
+    c.get(NEXT)
+    c.memory(LOAD, 4)
+    c.op(GREATER)
+    c.with(IF, VOID.to_u32())
+    c.get(MIDDLE)
+    c.number(1)
+    c.op(ADD)
+    c.set(LOW)
+    c.op(ELSE)
+    c.get(NEXT)
+    c.memory(LOAD, 8)
+    c.set(NEXT)
+    c.with(GO, 3)
+    c.end()
+    c.end()
+    c.number(NOWHERE)
+    c.set(NEXT)
+    c.with(GO, 0)
+    c.end()
+    c.end()
+
+    c.get(NEXT)
+    c.number(NOWHERE)
+    c.op(NOT_EQUAL)
+    c.with(IF, VOID.to_u32())
+    c.get(LEXER)
+    c.get(NEXT)
+    c.number(1)
+    c.op(AND)
+    c.call_lexer(8, TYPE_ADVANCE)
+    c.get(NEXT)
+    c.number(1)
+    c.op(SHIFT_RIGHT)
+    c.set(STATE)
+    c.with(GO, 1)
+    c.end()
+    c.end()
+    c.get(FOUND)
+    c.end()
+    c.bytes
+}
+
+test "WebAssembly numbers" {
+    let out: Vec<u8> = []
+    put_unsigned(mut out, 127)
+    put_unsigned(mut out, 300)
+    assert out == [127, 0xAC, 2]
+    let c = Code.new(0)
+    c.number(63)
+    // More than one byte, since 64 would be the sign.
+    c.number(64)
+    c.number(NOWHERE)
+    assert c.bytes == [0, 0x41, 63, 0x41, 0xC0, 0, 0x41, 0xFF, 0xFF, 3]
+}
