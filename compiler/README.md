@@ -5,7 +5,8 @@
 the runtime, and needs no C code: it can parse a language straight from its `grammar.json`. Only
 making that from a `grammar.js` needs [bun](https://bun.sh), to run the JavaScript.
 
-It does not use the `tree_sitter` package that comes with Blood.
+It does not use the `tree_sitter` package that comes with Blood. Unicode properties and case
+folding do come from Blood's `regex` package, which the first build downloads.
 
 ## Usage
 

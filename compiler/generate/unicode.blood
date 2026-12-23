@@ -1,70 +1,5 @@
 namespace ts.gen
 
-struct Digits {
-    text: str
-    at: u64 = 0
-}
-
-/// The next number of a table; `.None` at its end. Line breaks and indentation are skipped.
-priv fn next_number(mut d: Digits) -> Option<u32> {
-    let n: u32 = 0
-    let shift: u32 = 0
-    while d.at < d.text.len() {
-        let c = d.text.byte(d.at)
-        d.at += 1
-        let v: u8 = if c >= 'A' && c <= 'Z' {
-            c - 'A'
-        } else if c >= 'a' && c <= 'z' {
-            c - 'a' + 26
-        } else if c >= '0' && c <= '9' {
-            c - '0' + 52
-        } else if c == '+' {
-            62
-        } else if c == '-' {
-            63
-        } else {
-            continue
-        }
-        n |= (v & 31).to_u32() << shift
-        shift += 5
-        if v & 32 == 0 { return .Some(n) }
-    }
-    .None
-}
-
-/// The text after `name:` on the table line that starts with it.
-priv fn table_entry(table: str, name: str) -> Option<str> {
-    let at: u64 = 0
-    while at < table.len() {
-        let end = at
-        while end < table.len() && table.byte(end) != '\n' { end += 1 }
-        let k = at + name.len()
-        if k < end && table.byte(k) == ':' {
-            let head: view str = table[at..k]
-            if head == name {
-                let rest: view str = table[k + 1..end]
-                return .Some(rest.to_owned())
-            }
-        }
-        at = end + 1
-    }
-    .None
-}
-
-priv fn property_set(table: str, name: str) -> Option<CharSet> {
-    let .Some(data) = table_entry(table, name) else { return .None }
-    let d = Digits { text: data }
-    let s = CharSet.new()
-    let last: u32 = 0
-    while next_number(mut d) is .Some(gap) {
-        let start = last + gap
-        last = start + (next_number(mut d) ?? 0)
-        s.b.push(start)
-        s.b.push(last + 1)
-    }
-    .Some(s)
-}
-
 /// Lowercase ASCII without spaces, `_`, `-`, or a leading "is".
 priv fn normalize_name(name: str) -> str {
     let out = ""
@@ -78,20 +13,24 @@ priv fn normalize_name(name: str) -> str {
     out
 }
 
+priv fn char_set(ranges: buf<regex.Chars>) -> CharSet {
+    let s = CharSet.new()
+    for i in 0..ranges.len() { s.add_range(ranges.get(i).lo.to_u32(), ranges.get(i).hi.to_u32()) }
+    s
+}
+
 priv fn category_set(name: str) -> Option<CharSet> {
     if name == "any" { return .Some(CharSet { b: [0, CHAR_END] }) }
     if name == "ascii" { return .Some(CharSet { b: [0, 128] }) }
+    // Blood also knows these, but upstream does not.
+    if name == "cs" || name == "surrogate" || name == "l&" { return .None }
     if name == "assigned" {
-        let .Some(s) = property_set(UNI_CATEGORIES, "Unassigned") else { return .None }
-        return .Some(s.negate())
+        let .Some(s) = category_set("unassigned") else { return .None }
+        return .Some(trim_surrogates(s.negate()))
     }
-    let .Some(canon) = table_entry(UNI_CATEGORY_NAMES, name) else { return .None }
-    property_set(UNI_CATEGORIES, canon)
-}
-
-priv fn script_set(table: str, name: str) -> Option<CharSet> {
-    let .Some(canon) = table_entry(UNI_SCRIPT_NAMES, name) else { return .None }
-    property_set(table, canon)
+    let mask = regex.ucd.gc_mask_long(name)
+    if mask == 0 { return .None }
+    .Some(char_set(regex.ucd.general_ranges_from(regex.ucd.decode_gc().view_of(), mask)))
 }
 
 /// What `\p{name}` or `\p{name=value}` stands for.
@@ -100,13 +39,13 @@ pub fn unicode_property(name: str) -> CharSet fails { GenError } {
     if eq < name.len() {
         let prop = normalize_name(name[..eq])
         let value = normalize_name(name[eq + 1..])
-        let canon = table_entry(UNI_PROPERTY_NAMES, prop) ?? ""
-        let found = if canon == "General_Category" {
-            category_set(value)
-        } else if canon == "Script" {
-            script_set(UNI_SCRIPTS, value)
-        } else if canon == "Script_Extensions" {
-            script_set(UNI_SCRIPT_EXTENSIONS, value)
+        let found: Option<CharSet> = .None
+        if prop == "gc" || prop == "generalcategory" {
+            found = category_set(value)
+        } else if prop == "sc" || prop == "script" {
+            if regex.ucd.lookup_script_chars("sc=$value") is .Some(r) { found = .Some(char_set(r)) }
+        } else if prop == "scx" || prop == "scriptextensions" {
+            if regex.ucd.lookup_script_ext_chars(value) is .Some(r) { found = .Some(char_set(r)) }
         } else {
             fail GenError { message: "Unicode property not found" }
         }
@@ -114,15 +53,9 @@ pub fn unicode_property(name: str) -> CharSet fails { GenError } {
         return s
     }
     let norm = normalize_name(name)
-    // These abbreviate a property as well as a category, and the category is what is meant.
-    if norm != "cf" && norm != "sc" && norm != "lc" {
-        if table_entry(UNI_PROPERTY_NAMES, norm) is .Some(canon) {
-            let .Some(s) = property_set(UNI_BOOL, canon) else { fail GenError { message: "Unicode property not found" } }
-            return s
-        }
-    }
     if category_set(norm) is .Some(s) { return s.clone() }
-    if script_set(UNI_SCRIPTS, norm) is .Some(s) { return s.clone() }
+    // Scripts and boolean properties.
+    if regex.ucd.lookup_script_chars(norm) is .Some(r) { return char_set(r) }
     fail GenError { message: "Unicode property not found" }
 }
 
@@ -136,17 +69,41 @@ pub struct CaseFold {
 }
 
 pub fn CaseFold.new() -> CaseFold {
-    let f = CaseFold { keys: [], starts: [], others: [] }
-    let d = Digits { text: UNI_CASE_FOLD }
-    let key: u32 = 0
-    while next_number(mut d) is .Some(gap) {
-        key += gap
-        f.keys.push(key)
-        f.starts.push(f.others.len().to_u32())
-        for _ in 0..next_number(mut d) ?? 0 {
-            let delta = next_number(mut d) ?? 0
-            f.others.push(if delta & 1 == 0 { key + (delta >> 1u32) } else { key - (delta >> 1u32) })
+    // Characters that fold to the same one are each other's variants.
+    let members: Vec<u64> = []
+    let folds = regex.ucd.simple_folds()
+    for i in 0..folds.len() {
+        let p = folds.get(i)
+        members.push((p.folded << 32) | p.folded)
+        members.push((p.folded << 32) | p.plain)
+    }
+    members.sort()
+    let pairs: Vec<u64> = []
+    let at: u64 = 0
+    while at < members.len() {
+        let end = at
+        while end < members.len() && members[end] >> 32 == members[at] >> 32 { end += 1 }
+        for x in at..end {
+            for y in at..end {
+                let a = members[x] & 0xFFFF_FFFF
+                let b = members[y] & 0xFFFF_FFFF
+                if a != b { pairs.push((a << 32) | b) }
+            }
         }
+        at = end
+    }
+    pairs.sort()
+    let f = CaseFold { keys: [], starts: [], others: [] }
+    let last: u64 = 0
+    for p in pairs {
+        if p == last { continue }
+        last = p
+        let key = (p >> 32).to_u32()
+        if f.keys.len() == 0 || f.keys[f.keys.len() - 1] != key {
+            f.keys.push(key)
+            f.starts.push(f.others.len().to_u32())
+        }
+        f.others.push((p & 0xFFFF_FFFF).to_u32())
     }
     f.starts.push(f.others.len().to_u32())
     f
@@ -187,7 +144,13 @@ test "unicode properties" {
     assert unicode_property("Zs")?.contains(0x3000)
     assert unicode_property("XID_Start")?.contains(0x3B1)
     assert unicode_property("Script=Greek")?.contains(0x3B1)
-    assert (try unicode_property("nope")).ok() is .None
+    assert unicode_property("scx=Greek")?.contains(0x342) && !unicode_property("sc=Greek")?.contains(0x342)
+    // Surrogates are not split out of the ranges around them.
+    assert unicode_property("C")?.contains(0xD800)
+    assert !unicode_property("Assigned")?.contains(0xD800)
+    for name in ["nope", "Cs", "gc=Surrogate", "L&", "sc=nope", "Age=6.0"] {
+        assert (try unicode_property(name)).ok() is .None
+    }
 }
 
 test "case folding leaves the long s and the Kelvin sign out" {
