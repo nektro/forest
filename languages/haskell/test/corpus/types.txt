@@ -1,0 +1,169 @@
+================================================================================
+Functions and application
+================================================================================
+a :: Map k v -> [a] -> (a, b) -> ()
+
+--------------------------------------------------------------------------------
+
+(haskell
+  (signature
+    name: (variable)
+    type: (function_type
+      parameter: (type_apply
+        constructor: (name)
+        argument: (variable)
+        argument: (variable))
+      result: (function_type
+        parameter: (list_type
+          (variable))
+        result: (function_type
+          parameter: (tuple_type
+            (variable)
+            (variable))
+          result: (unit))))))
+
+================================================================================
+Quantifiers and contexts
+================================================================================
+a :: forall a (b :: Type). (Eq a, Show b) => a -> (forall c. c) -> b
+
+--------------------------------------------------------------------------------
+
+(haskell
+  (signature
+    name: (variable)
+    type: (forall_type
+      (variable)
+      (parenthesized_type
+        (kind_annotation
+          type: (variable)
+          kind: (name)))
+      type: (constrained_type
+        context: (tuple_type
+          (type_apply
+            constructor: (name)
+            argument: (variable))
+          (type_apply
+            constructor: (name)
+            argument: (variable)))
+        type: (function_type
+          parameter: (variable)
+          result: (function_type
+            parameter: (parenthesized_type
+              (forall_type
+                (variable)
+                type: (variable)))
+            result: (variable)))))))
+
+================================================================================
+Promotion and operators
+================================================================================
+a :: Proxy '[A, B] -> 'Just x -> a + b -> a ~ b -> T "s" 3
+a :: x ': y
+
+--------------------------------------------------------------------------------
+
+(haskell
+  (signature
+    name: (variable)
+    type: (function_type
+      parameter: (type_apply
+        constructor: (name)
+        argument: (promoted
+          (list_type
+            (name)
+            (name))))
+      result: (function_type
+        parameter: (type_apply
+          constructor: (promoted
+            (name))
+          argument: (variable))
+        result: (function_type
+          parameter: (infix_type
+            left: (variable)
+            operator: (operator)
+            right: (variable))
+          result: (function_type
+            parameter: (infix_type
+              left: (variable)
+              operator: (operator)
+              right: (variable))
+            result: (type_apply
+              constructor: (name)
+              argument: (string)
+              argument: (integer)))))))
+  (signature
+    name: (variable)
+    type: (infix_type
+      left: (variable)
+      operator: (constructor_operator)
+      right: (variable))))
+
+================================================================================
+Linear types and kind application
+================================================================================
+a :: a %1 -> b
+a :: T @k a
+
+--------------------------------------------------------------------------------
+
+(haskell
+  (signature
+    name: (variable)
+    type: (function_type
+      parameter: (variable)
+      multiplicity: (integer)
+      result: (variable)))
+  (signature
+    name: (variable)
+    type: (type_apply
+      constructor: (name)
+      argument: (kind_application
+        (variable))
+      argument: (variable))))
+
+================================================================================
+Unboxed tuples and sums
+================================================================================
+a :: (# Int#, a #) -> (# a | b #)
+
+--------------------------------------------------------------------------------
+
+(haskell
+  (signature
+    name: (variable)
+    type: (function_type
+      parameter: (unboxed_tuple_type
+        (name)
+        (variable))
+      result: (unboxed_tuple_type
+        (variable)
+        (variable)))))
+
+================================================================================
+Types over several lines
+================================================================================
+a
+  :: Eq a
+  => a
+  -> T a
+       b
+  -> c
+
+--------------------------------------------------------------------------------
+
+(haskell
+  (signature
+    name: (variable)
+    type: (constrained_type
+      context: (type_apply
+        constructor: (name)
+        argument: (variable))
+      type: (function_type
+        parameter: (variable)
+        result: (function_type
+          parameter: (type_apply
+            constructor: (name)
+            argument: (variable)
+            argument: (variable))
+          result: (variable))))))

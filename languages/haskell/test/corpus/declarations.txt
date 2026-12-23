@@ -1,0 +1,537 @@
+================================================================================
+Equations
+================================================================================
+f x (Just y) = x
+x <> y = z
+(a, b) = c
+(f . g) x = a
+!x = a
+a `f` b = c
+
+--------------------------------------------------------------------------------
+
+(haskell
+  (equation
+    left: (apply
+      function: (variable)
+      argument: (variable)
+      argument: (parenthesized_expression
+        (apply
+          function: (constructor)
+          argument: (variable))))
+    right: (variable))
+  (equation
+    left: (infix
+      left: (variable)
+      operator: (operator)
+      right: (variable))
+    right: (variable))
+  (equation
+    left: (tuple
+      (variable)
+      (variable))
+    right: (variable))
+  (equation
+    left: (apply
+      function: (parenthesized_expression
+        (infix
+          left: (variable)
+          operator: (operator)
+          right: (variable)))
+      argument: (variable))
+    right: (variable))
+  (equation
+    left: (strict_pattern
+      (variable))
+    right: (variable))
+  (equation
+    left: (infix
+      left: (variable)
+      operator: (infix_name
+        (variable))
+      right: (variable))
+    right: (variable)))
+
+================================================================================
+Guards
+================================================================================
+f x
+  | x > 0, Just y <- g x = y
+  | let z = 1, z = a
+  | otherwise = b
+
+--------------------------------------------------------------------------------
+
+(haskell
+  (equation
+    left: (apply
+      function: (variable)
+      argument: (variable))
+    (guarded_equation
+      (guards
+        (infix
+          left: (variable)
+          operator: (operator)
+          right: (integer))
+        (generator
+          pattern: (apply
+            function: (constructor)
+            argument: (variable))
+          expression: (apply
+            function: (variable)
+            argument: (variable))))
+      right: (variable))
+    (guarded_equation
+      (guards
+        (let
+          (declarations
+            (equation
+              left: (variable)
+              right: (integer))))
+        (variable))
+      right: (variable))
+    (guarded_equation
+      (guards
+        (variable))
+      right: (variable))))
+
+================================================================================
+Signatures and fixity
+================================================================================
+f, g :: a -> b
+(<>) :: a
+infixl 6 <>, `f`
+
+--------------------------------------------------------------------------------
+
+(haskell
+  (signature
+    name: (variable)
+    name: (variable)
+    type: (function_type
+      parameter: (variable)
+      result: (variable)))
+  (signature
+    name: (prefix_operator
+      (operator))
+    type: (variable))
+  (fixity
+    precedence: (integer)
+    operator: (operator)
+    operator: (infix_name
+      (variable))))
+
+================================================================================
+Pattern with a type
+================================================================================
+f = a
+  where x :: Int = 1
+
+--------------------------------------------------------------------------------
+
+(haskell
+  (equation
+    left: (variable)
+    right: (variable)
+    where: (where
+      (declarations
+        (equation
+          left: (variable)
+          type: (name)
+          right: (integer))))))
+
+================================================================================
+Data types
+================================================================================
+data A
+data A = B | C Int !a | D { x, y :: Int, z :: {-# UNPACK #-} !a } deriving (Eq, Show)
+data a :+: b = a :+ b
+newtype N = N { unN :: Int }
+  deriving stock Show
+  deriving newtype (Eq)
+  deriving C via (W N)
+
+--------------------------------------------------------------------------------
+
+(haskell
+  (data_type
+    head: (name))
+  (data_type
+    head: (name)
+    constructors: (data_constructors
+      (data_constructor
+        (name))
+      (data_constructor
+        (type_apply
+          constructor: (name)
+          argument: (name)
+          argument: (strict_type
+            (variable))))
+      (data_constructor
+        (type_apply
+          constructor: (name)
+          argument: (fields
+            (field
+              name: (variable)
+              name: (variable)
+              type: (name))
+            (field
+              name: (variable)
+              (pragma)
+              type: (strict_type
+                (variable)))))))
+    deriving: (deriving
+      classes: (tuple_type
+        (name)
+        (name))))
+  (data_type
+    head: (infix_type
+      left: (variable)
+      operator: (constructor_operator)
+      right: (variable))
+    constructors: (data_constructors
+      (data_constructor
+        (infix_type
+          left: (variable)
+          operator: (constructor_operator)
+          right: (variable)))))
+  (newtype
+    head: (name)
+    constructors: (data_constructors
+      (data_constructor
+        (type_apply
+          constructor: (name)
+          argument: (fields
+            (field
+              name: (variable)
+              type: (name))))))
+    deriving: (deriving
+      classes: (name))
+    deriving: (deriving
+      classes: (parenthesized_type
+        (name)))
+    deriving: (deriving
+      classes: (name)
+      via: (parenthesized_type
+        (type_apply
+          constructor: (name)
+          argument: (name))))))
+
+================================================================================
+Existential types and GADTs
+================================================================================
+data S = forall a. Show a => S a
+data E a where
+  I :: Int -> E Int
+  B, C :: { x :: Bool } -> E Bool
+  deriving Show
+
+--------------------------------------------------------------------------------
+
+(haskell
+  (data_type
+    head: (name)
+    constructors: (data_constructors
+      (data_constructor
+        (forall_type
+          (variable)
+          type: (constrained_type
+            context: (type_apply
+              constructor: (name)
+              argument: (variable))
+            type: (type_apply
+              constructor: (name)
+              argument: (variable)))))))
+  (data_type
+    head: (type_apply
+      constructor: (name)
+      argument: (variable))
+    constructors: (declarations
+      (signature
+        name: (constructor)
+        type: (function_type
+          parameter: (name)
+          result: (type_apply
+            constructor: (name)
+            argument: (name))))
+      (signature
+        name: (constructor)
+        name: (constructor)
+        type: (function_type
+          parameter: (fields
+            (field
+              name: (variable)
+              type: (name)))
+          result: (type_apply
+            constructor: (name)
+            argument: (name)))))
+    deriving: (deriving
+      classes: (name))))
+
+================================================================================
+Classes
+================================================================================
+class (Eq a, Show a) => C a b | a -> b where
+  type T a
+  f :: a -> b
+  default f :: a
+  f = g
+  {-# MINIMAL f #-}
+
+--------------------------------------------------------------------------------
+
+(haskell
+  (class
+    head: (constrained_type
+      context: (tuple_type
+        (type_apply
+          constructor: (name)
+          argument: (variable))
+        (type_apply
+          constructor: (name)
+          argument: (variable)))
+      type: (type_apply
+        constructor: (name)
+        argument: (variable)
+        argument: (variable)))
+    dependencies: (functional_dependencies
+      (function_type
+        parameter: (variable)
+        result: (variable)))
+    (declarations
+      (type_family
+        head: (type_apply
+          constructor: (name)
+          argument: (variable)))
+      (signature
+        name: (variable)
+        type: (function_type
+          parameter: (variable)
+          result: (variable)))
+      (default_declaration
+        (signature
+          name: (variable)
+          type: (variable)))
+      (equation
+        left: (variable)
+        right: (variable))))
+  (pragma))
+
+================================================================================
+Instances
+================================================================================
+instance Show a => Show (T a) where
+  show (T a) = a
+
+instance C Int
+
+deriving instance Eq a => Eq (T a)
+deriving via A instance C B
+
+--------------------------------------------------------------------------------
+
+(haskell
+  (instance
+    head: (constrained_type
+      context: (type_apply
+        constructor: (name)
+        argument: (variable))
+      type: (type_apply
+        constructor: (name)
+        argument: (parenthesized_type
+          (type_apply
+            constructor: (name)
+            argument: (variable)))))
+    (declarations
+      (equation
+        left: (apply
+          function: (variable)
+          argument: (parenthesized_expression
+            (apply
+              function: (constructor)
+              argument: (variable))))
+        right: (variable))))
+  (instance
+    head: (type_apply
+      constructor: (name)
+      argument: (name)))
+  (deriving_instance
+    head: (constrained_type
+      context: (type_apply
+        constructor: (name)
+        argument: (variable))
+      type: (type_apply
+        constructor: (name)
+        argument: (parenthesized_type
+          (type_apply
+            constructor: (name)
+            argument: (variable))))))
+  (deriving_instance
+    via: (name)
+    head: (type_apply
+      constructor: (name)
+      argument: (name))))
+
+================================================================================
+Types and type families
+================================================================================
+type T a = Maybe a
+type T :: Type -> Type
+type family F a where
+  F Int = Bool
+  F a = a
+type family G a :: Type
+type instance G Int = Bool
+data family D a
+data instance D Int = A
+type role T nominal _
+
+--------------------------------------------------------------------------------
+
+(haskell
+  (type_synonym
+    name: (type_apply
+      constructor: (name)
+      argument: (variable))
+    type: (type_apply
+      constructor: (name)
+      argument: (variable)))
+  (kind_signature
+    name: (name)
+    kind: (function_type
+      parameter: (name)
+      result: (name)))
+  (type_family
+    head: (type_apply
+      constructor: (name)
+      argument: (variable))
+    equations: (equations
+      (type_equation
+        left: (type_apply
+          constructor: (name)
+          argument: (name))
+        right: (name))
+      (type_equation
+        left: (type_apply
+          constructor: (name)
+          argument: (variable))
+        right: (variable))))
+  (type_family
+    head: (type_apply
+      constructor: (name)
+      argument: (variable))
+    kind: (name))
+  (type_instance
+    left: (type_apply
+      constructor: (name)
+      argument: (name))
+    right: (name))
+  (data_type
+    head: (type_apply
+      constructor: (name)
+      argument: (variable)))
+  (data_type
+    head: (type_apply
+      constructor: (name)
+      argument: (name))
+    constructors: (data_constructors
+      (data_constructor
+        (name))))
+  (role_annotation
+    type: (name)
+    role: (role)
+    role: (role)))
+
+================================================================================
+Pattern synonyms
+================================================================================
+pattern P x = Just x
+pattern Q :: a -> T a
+pattern Q x <- (f -> x) where
+  Q x = g x
+
+--------------------------------------------------------------------------------
+
+(haskell
+  (pattern_synonym
+    left: (apply
+      function: (constructor)
+      argument: (variable))
+    right: (apply
+      function: (constructor)
+      argument: (variable)))
+  (signature
+    name: (constructor)
+    type: (function_type
+      parameter: (variable)
+      result: (type_apply
+        constructor: (name)
+        argument: (variable))))
+  (pattern_synonym
+    left: (apply
+      function: (constructor)
+      argument: (variable))
+    right: (parenthesized_expression
+      (view_pattern
+        view: (variable)
+        pattern: (variable)))
+    where: (where
+      (declarations
+        (equation
+          left: (apply
+            function: (constructor)
+            argument: (variable))
+          right: (apply
+            function: (variable)
+            argument: (variable)))))))
+
+================================================================================
+Foreign declarations
+================================================================================
+foreign import ccall unsafe "math.h sin" c_sin :: Double -> Double
+foreign export ccall f :: Int
+
+--------------------------------------------------------------------------------
+
+(haskell
+  (foreign_declaration
+    calling_convention: (variable)
+    entity: (string)
+    (signature
+      name: (variable)
+      type: (function_type
+        parameter: (name)
+        result: (name))))
+  (foreign_declaration
+    calling_convention: (variable)
+    (signature
+      name: (variable)
+      type: (name))))
+
+================================================================================
+Template Haskell declarations
+================================================================================
+makeLenses ''T
+$(return [])
+deriveJSON defaultOptions 'T
+
+--------------------------------------------------------------------------------
+
+(haskell
+  (splice_declaration
+    (apply
+      function: (variable)
+      argument: (quoted_name
+        (constructor))))
+  (splice_declaration
+    (splice
+      (parenthesized_expression
+        (apply
+          function: (variable)
+          argument: (list)))))
+  (splice_declaration
+    (apply
+      function: (variable)
+      argument: (variable)
+      argument: (quoted_name
+        (constructor)))))

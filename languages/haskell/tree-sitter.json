@@ -1,0 +1,37 @@
+{
+  "$schema": "https://tree-sitter.github.io/tree-sitter/assets/schemas/config.schema.json",
+  "grammars": [
+    {
+      "name": "haskell",
+      "camelcase": "Haskell",
+      "title": "Haskell",
+      "scope": "source.haskell",
+      "file-types": [
+        "hs",
+        "hs-boot",
+        "hsig"
+      ],
+      "highlights": "queries/highlights.scm",
+      "injection-regex": "^(hs|haskell)$",
+      "class-name": "TreeSitterHaskell"
+    }
+  ],
+  "metadata": {
+    "version": "0.3.0",
+    "license": "MIT",
+    "description": "Haskell grammar for tree-sitter",
+    "links": {
+      "repository": "https://github.com/nektro/forest"
+    }
+  },
+  "bindings": {
+    "c": false,
+    "go": false,
+    "java": false,
+    "node": false,
+    "python": false,
+    "rust": false,
+    "swift": false,
+    "zig": false
+  }
+}

@@ -1,0 +1,613 @@
+================================================================================
+Application and operators
+================================================================================
+a = f x y + g z * -1
+b = f $ \x -> g . h $ x
+c = a `div` M.b M.<> C :| d
+
+--------------------------------------------------------------------------------
+
+(haskell
+  (equation
+    left: (variable)
+    right: (infix
+      left: (infix
+        left: (apply
+          function: (variable)
+          argument: (variable)
+          argument: (variable))
+        operator: (operator)
+        right: (apply
+          function: (variable)
+          argument: (variable)))
+      operator: (operator)
+      right: (negation
+        (integer))))
+  (equation
+    left: (variable)
+    right: (infix
+      left: (variable)
+      operator: (operator)
+      right: (lambda
+        parameters: (parameters
+          (variable))
+        body: (infix
+          left: (infix
+            left: (variable)
+            operator: (operator)
+            right: (variable))
+          operator: (operator)
+          right: (variable)))))
+  (equation
+    left: (variable)
+    right: (infix
+      left: (infix
+        left: (infix
+          left: (variable)
+          operator: (infix_name
+            (variable))
+          right: (qualified
+            module: (module)
+            name: (variable)))
+        operator: (qualified_operator)
+        right: (constructor))
+      operator: (constructor_operator)
+      right: (variable))))
+
+================================================================================
+Sections
+================================================================================
+a = (+ 1) . (1 +) . (`f` x) . (x `f`) . (subtract 1) . (- 1)
+b = (+) (,) (,,) (a, ) (`f`)
+
+--------------------------------------------------------------------------------
+
+(haskell
+  (equation
+    left: (variable)
+    right: (infix
+      left: (infix
+        left: (infix
+          left: (infix
+            left: (infix
+              left: (right_section
+                operator: (operator)
+                right: (integer))
+              operator: (operator)
+              right: (left_section
+                left: (integer)
+                operator: (operator)))
+            operator: (operator)
+            right: (right_section
+              operator: (infix_name
+                (variable))
+              right: (variable)))
+          operator: (operator)
+          right: (left_section
+            left: (variable)
+            operator: (infix_name
+              (variable))))
+        operator: (operator)
+        right: (parenthesized_expression
+          (apply
+            function: (variable)
+            argument: (integer))))
+      operator: (operator)
+      right: (parenthesized_expression
+        (negation
+          (integer)))))
+  (equation
+    left: (variable)
+    right: (apply
+      function: (prefix_operator
+        (operator))
+      argument: (tuple)
+      argument: (tuple)
+      argument: (tuple
+        (variable))
+      argument: (prefix_operator
+        (infix_name
+          (variable))))))
+
+================================================================================
+Tight and loose operators
+================================================================================
+a = f !x ~y
+b = a ! x
+c = a!x
+d = a $ b
+e = a $b
+
+--------------------------------------------------------------------------------
+
+(haskell
+  (equation
+    left: (variable)
+    right: (apply
+      function: (variable)
+      argument: (strict_pattern
+        (variable))
+      argument: (lazy_pattern
+        (variable))))
+  (equation
+    left: (variable)
+    right: (infix
+      left: (variable)
+      operator: (operator)
+      right: (variable)))
+  (equation
+    left: (variable)
+    right: (infix
+      left: (variable)
+      operator: (operator)
+      right: (variable)))
+  (equation
+    left: (variable)
+    right: (infix
+      left: (variable)
+      operator: (operator)
+      right: (variable)))
+  (equation
+    left: (variable)
+    right: (apply
+      function: (variable)
+      argument: (splice
+        (variable)))))
+
+================================================================================
+Lambdas
+================================================================================
+a = \x (Just y) -> x
+b = \case
+  A -> x
+  B -> y
+c = \cases
+  1 2 -> x
+  _ _ -> y
+
+--------------------------------------------------------------------------------
+
+(haskell
+  (equation
+    left: (variable)
+    right: (lambda
+      parameters: (parameters
+        (variable)
+        (parenthesized_expression
+          (apply
+            function: (constructor)
+            argument: (variable))))
+      body: (variable)))
+  (equation
+    left: (variable)
+    right: (lambda_case
+      (alternatives
+        (alternative
+          pattern: (constructor)
+          body: (variable))
+        (alternative
+          pattern: (constructor)
+          body: (variable)))))
+  (equation
+    left: (variable)
+    right: (lambda_case
+      (alternatives
+        (alternative
+          pattern: (apply
+            function: (integer)
+            argument: (integer))
+          body: (variable))
+        (alternative
+          pattern: (apply
+            function: (wildcard)
+            argument: (wildcard))
+          body: (variable))))))
+
+================================================================================
+if, multi-way if and case
+================================================================================
+a = if x then y else z
+b = if | x -> y
+       | z, w -> v
+c = case x of { A -> b; C | d -> e }
+
+--------------------------------------------------------------------------------
+
+(haskell
+  (equation
+    left: (variable)
+    right: (conditional
+      condition: (variable)
+      then: (variable)
+      else: (variable)))
+  (equation
+    left: (variable)
+    right: (multi_way_if
+      (guarded_alternative
+        (guards
+          (variable))
+        body: (variable))
+      (guarded_alternative
+        (guards
+          (variable)
+          (variable))
+        body: (variable))))
+  (equation
+    left: (variable)
+    right: (case
+      subject: (variable)
+      (alternatives
+        (alternative
+          pattern: (constructor)
+          body: (variable))
+        (alternative
+          pattern: (constructor)
+          (guarded_alternative
+            (guards
+              (variable))
+            body: (variable)))))))
+
+================================================================================
+let and do
+================================================================================
+a = let x = 1; f y = y in f x
+b = do { x <- y; let { z = x }; return z }
+c = mdo
+  rec a <- b
+      b <- a
+  M.do
+    c
+
+--------------------------------------------------------------------------------
+
+(haskell
+  (equation
+    left: (variable)
+    right: (let_in
+      (declarations
+        (equation
+          left: (variable)
+          right: (integer))
+        (equation
+          left: (apply
+            function: (variable)
+            argument: (variable))
+          right: (variable)))
+      body: (apply
+        function: (variable)
+        argument: (variable))))
+  (equation
+    left: (variable)
+    right: (do
+      (statements
+        (generator
+          pattern: (variable)
+          expression: (variable))
+        (let
+          (declarations
+            (equation
+              left: (variable)
+              right: (variable))))
+        (apply
+          function: (variable)
+          argument: (variable)))))
+  (equation
+    left: (variable)
+    right: (do
+      (statements
+        (rec
+          (statements
+            (generator
+              pattern: (variable)
+              expression: (variable))
+            (generator
+              pattern: (variable)
+              expression: (variable))))
+        (do
+          module: (module)
+          (statements
+            (variable)))))))
+
+================================================================================
+Records
+================================================================================
+a = r { x = 1, M.y = 2 }
+b = C {..}
+c = C { x, .. }
+f C{ x = y } = f r{ x = 1 }
+
+--------------------------------------------------------------------------------
+
+(haskell
+  (equation
+    left: (variable)
+    right: (record
+      record: (variable)
+      (field_binding
+        name: (variable)
+        value: (integer))
+      (field_binding
+        name: (qualified
+          module: (module)
+          name: (variable))
+        value: (integer))))
+  (equation
+    left: (variable)
+    right: (record
+      record: (constructor)
+      (field_binding)))
+  (equation
+    left: (variable)
+    right: (record
+      record: (constructor)
+      (field_binding
+        name: (variable))
+      (field_binding)))
+  (equation
+    left: (apply
+      function: (variable)
+      argument: (record
+        record: (constructor)
+        (field_binding
+          name: (variable)
+          value: (variable))))
+    right: (apply
+      function: (variable)
+      argument: (record
+        record: (variable)
+        (field_binding
+          name: (variable)
+          value: (integer))))))
+
+================================================================================
+Lists
+================================================================================
+a = [1, 2]
+b = [1 ..]
+c = [1, 3 .. 9]
+d = [x | x <- xs, let y = x, even y]
+e = [(x, y) | x <- a | y <- b]
+
+--------------------------------------------------------------------------------
+
+(haskell
+  (equation
+    left: (variable)
+    right: (list
+      (integer)
+      (integer)))
+  (equation
+    left: (variable)
+    right: (range
+      from: (integer)))
+  (equation
+    left: (variable)
+    right: (range
+      from: (integer)
+      next: (integer)
+      to: (integer)))
+  (equation
+    left: (variable)
+    right: (list_comprehension
+      element: (variable)
+      (qualifiers
+        (generator
+          pattern: (variable)
+          expression: (variable))
+        (let
+          (declarations
+            (equation
+              left: (variable)
+              right: (variable))))
+        (apply
+          function: (variable)
+          argument: (variable)))))
+  (equation
+    left: (variable)
+    right: (list_comprehension
+      element: (tuple
+        (variable)
+        (variable))
+      (qualifiers
+        (generator
+          pattern: (variable)
+          expression: (variable)))
+      (qualifiers
+        (generator
+          pattern: (variable)
+          expression: (variable))))))
+
+================================================================================
+Types in expressions
+================================================================================
+a = read @Int x :: Int
+b = f (x :: Int) (type T)
+
+--------------------------------------------------------------------------------
+
+(haskell
+  (equation
+    left: (variable)
+    right: (annotation
+      expression: (apply
+        function: (variable)
+        argument: (type_argument
+          (name))
+        argument: (variable))
+      type: (name)))
+  (equation
+    left: (variable)
+    right: (apply
+      function: (variable)
+      argument: (parenthesized_expression
+        (annotation
+          expression: (variable)
+          type: (name)))
+      argument: (parenthesized_expression
+        (type_element
+          (name))))))
+
+================================================================================
+Patterns
+================================================================================
+f a@(b, _) ~c !d (g -> e) [h] "s" 'c' 1 = a
+
+--------------------------------------------------------------------------------
+
+(haskell
+  (equation
+    left: (apply
+      function: (variable)
+      argument: (as_pattern
+        name: (variable)
+        pattern: (tuple
+          (variable)
+          (wildcard)))
+      argument: (lazy_pattern
+        (variable))
+      argument: (strict_pattern
+        (variable))
+      argument: (parenthesized_expression
+        (view_pattern
+          view: (variable)
+          pattern: (variable)))
+      argument: (list
+        (variable))
+      argument: (string)
+      argument: (char)
+      argument: (integer))
+    right: (variable)))
+
+================================================================================
+Block arguments
+================================================================================
+a = when x do
+  y
+b = f \x -> x
+
+--------------------------------------------------------------------------------
+
+(haskell
+  (equation
+    left: (variable)
+    right: (apply
+      function: (variable)
+      argument: (variable)
+      argument: (do
+        (statements
+          (variable)))))
+  (equation
+    left: (variable)
+    right: (apply
+      function: (variable)
+      argument: (lambda
+        parameters: (parameters
+          (variable))
+        body: (variable)))))
+
+================================================================================
+Names
+================================================================================
+a = f' M.N.x M.C ?x #label x# C#
+
+--------------------------------------------------------------------------------
+
+(haskell
+  (equation
+    left: (variable)
+    right: (apply
+      function: (variable)
+      argument: (qualified
+        module: (module)
+        name: (variable))
+      argument: (qualified
+        module: (module)
+        name: (constructor))
+      argument: (implicit_variable)
+      argument: (label)
+      argument: (variable)
+      argument: (constructor))))
+
+================================================================================
+Quotes and splices
+================================================================================
+a = [| x + $y |]
+b = $(f x) $$z
+c = [d| f = 1 |]
+d = [t| Int |]
+e = 'f ''T '(:) '[]
+f = [sql| select * from t |]
+
+--------------------------------------------------------------------------------
+
+(haskell
+  (equation
+    left: (variable)
+    right: (quote
+      (infix
+        left: (variable)
+        operator: (operator)
+        right: (splice
+          (variable)))))
+  (equation
+    left: (variable)
+    right: (apply
+      function: (splice
+        (parenthesized_expression
+          (apply
+            function: (variable)
+            argument: (variable))))
+      argument: (splice
+        (variable))))
+  (equation
+    left: (variable)
+    right: (quote
+      (declarations
+        (equation
+          left: (variable)
+          right: (integer)))))
+  (equation
+    left: (variable)
+    right: (quote
+      (name)))
+  (equation
+    left: (variable)
+    right: (apply
+      function: (quoted_name
+        (variable))
+      argument: (quoted_name
+        (constructor))
+      argument: (quoted_name
+        (prefix_operator
+          (constructor_operator)))
+      argument: (quoted_name)))
+  (equation
+    left: (variable)
+    right: (quasiquote)))
+
+================================================================================
+Arrows
+================================================================================
+a = proc x -> do
+  y <- f -< x
+  returnA -< y
+
+--------------------------------------------------------------------------------
+
+(haskell
+  (equation
+    left: (variable)
+    right: (proc
+      parameter: (variable)
+      body: (do
+        (statements
+          (generator
+            pattern: (variable)
+            expression: (infix
+              left: (variable)
+              operator: (operator)
+              right: (variable)))
+          (infix
+            left: (variable)
+            operator: (operator)
+            right: (variable)))))))

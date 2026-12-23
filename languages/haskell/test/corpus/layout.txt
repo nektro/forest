@@ -1,0 +1,470 @@
+================================================================================
+Blocks at the end of a line
+================================================================================
+main = do
+  a
+  forM_ xs $ \x -> do
+    b
+    c
+  d
+
+--------------------------------------------------------------------------------
+
+(haskell
+  (equation
+    left: (variable)
+    right: (do
+      (statements
+        (variable)
+        (infix
+          left: (apply
+            function: (variable)
+            argument: (variable))
+          operator: (operator)
+          right: (lambda
+            parameters: (parameters
+              (variable))
+            body: (do
+              (statements
+                (variable)
+                (variable)))))
+        (variable)))))
+
+================================================================================
+A block that starts in the middle of a line
+================================================================================
+f = let a = 1
+        b = 2
+    in a
+
+g = do x
+       y
+
+--------------------------------------------------------------------------------
+
+(haskell
+  (equation
+    left: (variable)
+    right: (let_in
+      (declarations
+        (equation
+          left: (variable)
+          right: (integer))
+        (equation
+          left: (variable)
+          right: (integer)))
+      body: (variable)))
+  (equation
+    left: (variable)
+    right: (do
+      (statements
+        (variable)
+        (variable)))))
+
+================================================================================
+Nested blocks that start in the middle of a line
+================================================================================
+f x = case x of A -> do a
+                        b
+                B -> c
+
+--------------------------------------------------------------------------------
+
+(haskell
+  (equation
+    left: (apply
+      function: (variable)
+      argument: (variable))
+    right: (case
+      subject: (variable)
+      (alternatives
+        (alternative
+          pattern: (constructor)
+          body: (do
+            (statements
+              (variable)
+              (variable))))
+        (alternative
+          pattern: (constructor)
+          body: (variable))))))
+
+================================================================================
+Arguments on the next lines
+================================================================================
+f = g
+  a
+  b
+
+h = do
+  g a
+    b
+  c
+
+--------------------------------------------------------------------------------
+
+(haskell
+  (equation
+    left: (variable)
+    right: (apply
+      function: (variable)
+      argument: (variable)
+      argument: (variable)))
+  (equation
+    left: (variable)
+    right: (do
+      (statements
+        (apply
+          function: (variable)
+          argument: (variable)
+          argument: (variable))
+        (variable)))))
+
+================================================================================
+More lines than the parser has readings
+================================================================================
+f a = do
+  g 1
+  g 2
+  g 3
+  g 4
+  g 5
+  g 6
+  g 7
+  g 8
+  g 9
+  g 10
+
+f b = c
+
+--------------------------------------------------------------------------------
+
+(haskell
+  (equation
+    left: (apply
+      function: (variable)
+      argument: (variable))
+    right: (do
+      (statements
+        (apply
+          function: (variable)
+          argument: (integer))
+        (apply
+          function: (variable)
+          argument: (integer))
+        (apply
+          function: (variable)
+          argument: (integer))
+        (apply
+          function: (variable)
+          argument: (integer))
+        (apply
+          function: (variable)
+          argument: (integer))
+        (apply
+          function: (variable)
+          argument: (integer))
+        (apply
+          function: (variable)
+          argument: (integer))
+        (apply
+          function: (variable)
+          argument: (integer))
+        (apply
+          function: (variable)
+          argument: (integer))
+        (apply
+          function: (variable)
+          argument: (integer)))))
+  (equation
+    left: (apply
+      function: (variable)
+      argument: (variable))
+    right: (variable)))
+
+================================================================================
+Operators at the start of a line
+================================================================================
+f = a
+  <> b
+  . c
+  $ d
+  - e
+  `g` h
+
+--------------------------------------------------------------------------------
+
+(haskell
+  (equation
+    left: (variable)
+    right: (infix
+      left: (infix
+        left: (infix
+          left: (infix
+            left: (infix
+              left: (variable)
+              operator: (operator)
+              right: (variable))
+            operator: (operator)
+            right: (variable))
+          operator: (operator)
+          right: (variable))
+        operator: (operator)
+        right: (variable))
+      operator: (infix_name
+        (variable))
+      right: (variable))))
+
+================================================================================
+Explicit braces and semicolons
+================================================================================
+f = do { a; b ; }
+g = do
+  { let x = 1
+        y = 2
+  ; x
+  }
+
+--------------------------------------------------------------------------------
+
+(haskell
+  (equation
+    left: (variable)
+    right: (do
+      (statements
+        (variable)
+        (variable))))
+  (equation
+    left: (variable)
+    right: (do
+      (statements
+        (let
+          (declarations
+            (equation
+              left: (variable)
+              right: (integer))
+            (equation
+              left: (variable)
+              right: (integer))))
+        (variable)))))
+
+================================================================================
+Semicolons in a layout block
+================================================================================
+f = case x of
+  1 -> a; 2 -> b
+  3 -> c; 4 -> d
+
+--------------------------------------------------------------------------------
+
+(haskell
+  (equation
+    left: (variable)
+    right: (case
+      subject: (variable)
+      (alternatives
+        (alternative
+          pattern: (integer)
+          body: (variable))
+        (alternative
+          pattern: (integer)
+          body: (variable))
+        (alternative
+          pattern: (integer)
+          body: (variable))
+        (alternative
+          pattern: (integer)
+          body: (variable))))))
+
+================================================================================
+if in do
+================================================================================
+f = do
+  if a
+    then b
+    else c
+  if a then b
+  else c
+  d
+
+--------------------------------------------------------------------------------
+
+(haskell
+  (equation
+    left: (variable)
+    right: (do
+      (statements
+        (conditional
+          condition: (variable)
+          then: (variable)
+          else: (variable))
+        (conditional
+          condition: (variable)
+          then: (variable)
+          else: (variable))
+        (variable)))))
+
+================================================================================
+where after nested blocks
+================================================================================
+f x = case x of
+    A -> do
+      b
+  where
+    b = c
+
+--------------------------------------------------------------------------------
+
+(haskell
+  (equation
+    left: (apply
+      function: (variable)
+      argument: (variable))
+    right: (case
+      subject: (variable)
+      (alternatives
+        (alternative
+          pattern: (constructor)
+          body: (do
+            (statements
+              (variable))))))
+    where: (where
+      (declarations
+        (equation
+          left: (variable)
+          right: (variable))))))
+
+================================================================================
+where in an alternative
+================================================================================
+f x = case x of
+  A -> b
+    where b = c
+  B -> d
+
+--------------------------------------------------------------------------------
+
+(haskell
+  (equation
+    left: (apply
+      function: (variable)
+      argument: (variable))
+    right: (case
+      subject: (variable)
+      (alternatives
+        (alternative
+          pattern: (constructor)
+          body: (variable)
+          where: (where
+            (declarations
+              (equation
+                left: (variable)
+                right: (variable)))))
+        (alternative
+          pattern: (constructor)
+          body: (variable))))))
+
+================================================================================
+Guards after a nested case
+================================================================================
+f x
+  | a = case x of
+      A | b -> c
+        | d -> e
+  | g = h
+
+--------------------------------------------------------------------------------
+
+(haskell
+  (equation
+    left: (apply
+      function: (variable)
+      argument: (variable))
+    (guarded_equation
+      (guards
+        (variable))
+      right: (case
+        subject: (variable)
+        (alternatives
+          (alternative
+            pattern: (constructor)
+            (guarded_alternative
+              (guards
+                (variable))
+              body: (variable))
+            (guarded_alternative
+              (guards
+                (variable))
+              body: (variable))))))
+    (guarded_equation
+      (guards
+        (variable))
+      right: (variable))))
+
+================================================================================
+Comments between items
+================================================================================
+f = do
+  a
+-- column 0
+      -- deeper
+  b
+  {- block
+  -}
+  c
+
+--------------------------------------------------------------------------------
+
+(haskell
+  (equation
+    left: (variable)
+    right: (do
+      (statements
+        (variable)
+        (comment)
+        (comment)
+        (variable)
+        (comment)
+        (variable)))))
+
+================================================================================
+Module with an indented body
+================================================================================
+module A where
+  import B
+  a = b
+
+--------------------------------------------------------------------------------
+
+(haskell
+  (header
+    module: (module))
+  (import
+    module: (module))
+  (equation
+    left: (variable)
+    right: (variable)))
+
+================================================================================
+CPP lines
+================================================================================
+f = do
+  a
+#if X
+  b
+#else
+  c
+#endif
+
+--------------------------------------------------------------------------------
+
+(haskell
+  (equation
+    left: (variable)
+    right: (do
+      (statements
+        (variable)
+        (cpp)
+        (variable)
+        (cpp)
+        (variable))))
+  (cpp))

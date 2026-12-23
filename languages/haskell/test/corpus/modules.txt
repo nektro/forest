@@ -1,0 +1,128 @@
+================================================================================
+Header and exports
+================================================================================
+module A.B
+  ( f, T (..), type (+), C (g, h)
+  , module X
+  , pattern P,
+  ) where
+
+--------------------------------------------------------------------------------
+
+(haskell
+  (header
+    module: (module)
+    exports: (exports
+      (export_item
+        name: (variable))
+      (export_item
+        name: (name)
+        members: (export_members))
+      (export_item
+        name: (prefix_operator
+          (operator)))
+      (export_item
+        name: (name)
+        members: (export_members
+          (variable)
+          (variable)))
+      (export_item
+        (module))
+      (export_item
+        name: (name)))))
+
+================================================================================
+Imports
+================================================================================
+module A where
+
+import B
+import qualified B.C as D
+import B.C qualified as D
+import safe "pkg" B hiding (a, (<>))
+import B
+  ( T (C, d)
+  , e
+  )
+
+--------------------------------------------------------------------------------
+
+(haskell
+  (header
+    module: (module))
+  (import
+    module: (module))
+  (import
+    module: (module)
+    alias: (module))
+  (import
+    module: (module)
+    alias: (module))
+  (import
+    package: (string)
+    module: (module)
+    names: (import_list
+      (export_item
+        name: (variable))
+      (export_item
+        name: (prefix_operator
+          (operator)))))
+  (import
+    module: (module)
+    names: (import_list
+      (export_item
+        name: (name)
+        members: (export_members
+          (name)
+          (variable)))
+      (export_item
+        name: (variable)))))
+
+================================================================================
+Pragmas and documentation
+================================================================================
+{-# LANGUAGE CPP, GADTs #-}
+-- | A module
+module A where
+
+{-| f -}
+f = a -- ^ b
+{-# INLINE f #-}
+
+--------------------------------------------------------------------------------
+
+(haskell
+  (pragma)
+  (haddock)
+  (header
+    module: (module))
+  (haddock)
+  (equation
+    left: (variable)
+    right: (variable))
+  (haddock)
+  (pragma))
+
+================================================================================
+Names that start with keywords
+================================================================================
+whereFrom = a
+letter = b
+f = thenDo ofX inner doIt
+
+--------------------------------------------------------------------------------
+
+(haskell
+  (equation
+    left: (variable)
+    right: (variable))
+  (equation
+    left: (variable)
+    right: (variable))
+  (equation
+    left: (variable)
+    right: (apply
+      function: (variable)
+      argument: (variable)
+      argument: (variable)
+      argument: (variable))))

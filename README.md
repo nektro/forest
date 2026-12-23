@@ -24,6 +24,7 @@ The demo is at https://nektro.github.io/forest/.
 | gitattributes | [languages/gitattributes](languages/gitattributes) | none |
 | Gleam | [languages/gleam](languages/gleam) | none |
 | Go | [languages/go](languages/go) | none |
+| Haskell (2010, with most GHC extensions) | [languages/haskell](languages/haskell) | none |
 | HCL (Terraform, Nomad, Packer) | [languages/hcl](languages/hcl) | none |
 | HTML | [languages/html](languages/html) | none |
 | Java | [languages/java](languages/java) | none |

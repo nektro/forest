@@ -1,0 +1,16 @@
+[
+  (exports)
+  (import_list)
+  (declarations)
+  (statements)
+  (alternatives)
+  (equations)
+  (data_constructors)
+  (fields)
+  (record)
+  (list)
+  (tuple)
+  (quasiquote)
+  (comment)
+  (haddock)
+] @fold

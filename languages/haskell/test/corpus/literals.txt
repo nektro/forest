@@ -1,0 +1,115 @@
+================================================================================
+Numbers
+================================================================================
+a = [1, 1_000, 0xFF, 0b10, 0o17, 1.5, 1e3, 1.5e-3, 0x1.8p3, 3#, 4##, 2.0##]
+
+--------------------------------------------------------------------------------
+
+(haskell
+  (equation
+    left: (variable)
+    right: (list
+      (integer)
+      (integer)
+      (integer)
+      (integer)
+      (integer)
+      (float)
+      (float)
+      (float)
+      (float)
+      (integer)
+      (integer)
+      (float))))
+
+================================================================================
+Characters
+================================================================================
+a = ['a', '\n', '\'', '\x41', '\DEL', '\^A', '"', 'c'#]
+
+--------------------------------------------------------------------------------
+
+(haskell
+  (equation
+    left: (variable)
+    right: (list
+      (char)
+      (char)
+      (char)
+      (char)
+      (char)
+      (char)
+      (char)
+      (char))))
+
+================================================================================
+Strings
+================================================================================
+a = "a\n\"b\" \1234\&5" "" "--" "{-"
+b = "a\
+    \b"#
+
+--------------------------------------------------------------------------------
+
+(haskell
+  (equation
+    left: (variable)
+    right: (apply
+      function: (string
+        (escape_sequence)
+        (escape_sequence)
+        (escape_sequence)
+        (escape_sequence)
+        (escape_sequence))
+      argument: (string)
+      argument: (string)
+      argument: (string)))
+  (equation
+    left: (variable)
+    right: (string)))
+
+================================================================================
+Multi-line strings
+================================================================================
+a = """
+  a "b" \n
+  """
+
+--------------------------------------------------------------------------------
+
+(haskell
+  (equation
+    left: (variable)
+    right: (string
+      (escape_sequence))))
+
+================================================================================
+Nested comments and operators like them
+================================================================================
+{- a {- b -} c -}
+a = b --> c
+d = e |-- f
+--- comment
+g = h -- i
+
+--------------------------------------------------------------------------------
+
+(haskell
+  (comment)
+  (equation
+    left: (variable)
+    right: (infix
+      left: (variable)
+      operator: (operator)
+      right: (variable)))
+  (equation
+    left: (variable)
+    right: (infix
+      left: (variable)
+      operator: (operator)
+      right: (variable)))
+  (comment)
+  (equation
+    left: (variable)
+    right: (variable))
+  (comment))
