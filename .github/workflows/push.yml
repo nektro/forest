@@ -15,6 +15,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: oven-sh/setup-bun@v2
+      - uses: anomalyco/blood/.github/actions/setup-blood@v0.0.19
+        with:
+          working-directory: compiler
 
       - run: bun ci
       - run: bun run build:debug

@@ -41,7 +41,7 @@ A bundle of tree-sitter grammars.
 | YAML (1.2) | [languages/yaml](languages/yaml) | none |
 | Zig | [languages/zig](languages/zig) | none |
 
-[compiler](compiler) is a port of tree-sitter itself to [Blood](https://github.com/anomalyco/blood). It uses the languages above as a test suite.
+[compiler](compiler) is a port of tree-sitter itself to [Blood](https://github.com/anomalyco/blood). It generates the parsers for the web build, and uses the languages above as a test suite.
 
 ## On the web
 
@@ -115,7 +115,10 @@ The page must be served over HTTP(S); browsers will not fetch the `.wasm` from `
 
 ### Building
 
-Needs [bun](https://bun.sh) and the `tree-sitter` CLI. The first wasm build
+Needs [bun](https://bun.sh), [Blood](https://github.com/anomalyco/blood) 0.0.19 and the
+`tree-sitter` CLI. Blood builds [compiler](compiler), which generates the parsers, and the CLI
+compiles them to wasm. On a Mac with clang older than 16, Blood also needs
+[Zig](https://ziglang.org). The first wasm build
 downloads wasi-sdk into `~/.cache/tree-sitter`.
 
 ```bash
@@ -136,7 +139,7 @@ bun run serve
 
 The build has no per-language code. It picks up every `languages/*/tree-sitter.json` and, for each grammar in it:
 
-- regenerates `src/parser.c` from `src/grammar.json` when needed and builds `tree-sitter-<name>.wasm`
+- regenerates `src/parser.c` from `src/grammar.json` with [compiler](compiler) when needed and builds `tree-sitter-<name>.wasm`
 - bundles its queries: the paths `tree-sitter.json` lists, or else `queries/<kind>.scm` if it exists
 - takes `title`, `scope` and `file-types` for `Forest.languageForFile`
 - puts every file in `examples/` on the demo page

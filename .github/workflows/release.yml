@@ -17,6 +17,9 @@ jobs:
       - run: echo Triggered by tag ${{ github.ref_name }}
       - uses: actions/checkout@v4
       - uses: oven-sh/setup-bun@v2
+      - uses: anomalyco/blood/.github/actions/setup-blood@2d107f137191b2c89b36998034017627a48fbf34 # v0.0.19
+        with:
+          working-directory: compiler
       - uses: actions/setup-node@v7
         with:
           node-version: '26.x'
