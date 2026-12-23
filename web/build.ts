@@ -3,7 +3,8 @@
 //   forest.js            one classic <script>: web-tree-sitter, its runtime
 //                          wasm (inlined), every grammar's queries, and the
 //                          Forest API
-//   tree-sitter-<lang>.wasm one per grammar, fetched on first use
+//   tree-sitter-<lang>.wasm one per grammar, with its queries compiled,
+//                          fetched on first use
 //   forest.css           default highlight theme
 //   index.html             demo page, with every grammar's examples/ in a picker
 //
@@ -20,6 +21,7 @@ import { $ } from "bun";
 import { cp, mkdir, readdir, rm, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { precompile } from "./precompile";
 
 const root = join(import.meta.dir, "..");
 const dist = join(root, "dist");
@@ -104,6 +106,10 @@ for (const entry of (await readdir(languagesDir)).sort()) {
     examples[grammar.name] = await Promise.all(
       files.map(async (name) => ({ name, source: await Bun.file(join(examplesDir, name)).text() })),
     );
+
+    const samples = examples[grammar.name].map((example) => example.source);
+    const bytes = await Bun.file(join(dist, wasm)).bytes();
+    await Bun.write(join(dist, wasm), await precompile(grammar.name, bytes, queries, samples));
   }
 }
 

@@ -4,6 +4,7 @@
 import { Language, Parser, Query } from "web-tree-sitter";
 import LANGUAGES from "forest:languages";
 import RUNTIME_WASM from "forest:runtime-wasm";
+import { makeQuery, readQueries } from "./queries.js";
 
 // Grammar .wasm files are fetched relative to this script, unless the script
 // tag has data-base="..." or Forest.baseURL is set before the first load.
@@ -12,15 +13,19 @@ let baseURL =
   script?.dataset.base ??
   (script?.src ? new URL(".", script.src).href : globalThis.location?.href ?? "");
 
+// web-tree-sitter's module. Parser.init fills it in.
+let runtime = null;
 let ready = null;
 function init() {
-  ready ??= Parser.init({
+  runtime ??= {
     wasmBinary: Uint8Array.from(atob(RUNTIME_WASM), (c) => c.charCodeAt(0)),
     // Never fetched (wasmBinary is used), but without it web-tree-sitter
     // resolves its wasm URL against import.meta.url, which is gone here.
     locateFile: (path) => path,
-  }).catch((err) => {
+  };
+  ready ??= Parser.init(runtime).catch((err) => {
     ready = null;
+    runtime = null;
     throw err;
   });
   return ready;
@@ -204,8 +209,9 @@ class Grammar {
   #parser;
   #queries = new Map();
   #info;
+  #compiled;
 
-  constructor(name, language, info) {
+  constructor(name, language, info, compiled) {
     this.name = name;
     this.title = info.title;
     this.scope = info.scope;
@@ -214,13 +220,14 @@ class Grammar {
     this.#parser = new Parser();
     this.#parser.setLanguage(language);
     this.#info = info;
+    this.#compiled = compiled;
   }
 
   /** The compiled query of the given kind ("highlights", "locals", ...), or null. */
   query(kind) {
     if (!this.#queries.has(kind)) {
       const source = this.#info.queries[kind];
-      this.#queries.set(kind, source ? new Query(this.language, source) : null);
+      this.#queries.set(kind, source ? makeQuery(Query, runtime, this.language, source, this.#compiled[kind]) : null);
     }
     return this.#queries.get(kind);
   }
@@ -391,8 +398,9 @@ function load(name) {
       // on the main thread for modules over 8 MB (Ruby's is about 16 MB).
       const response = await fetch(new URL(info.wasm, Forest.baseURL).href);
       if (!response.ok) throw new Error(`forest: ${info.wasm}: HTTP ${response.status}`);
-      const language = await Language.load(new Uint8Array(await response.arrayBuffer()));
-      const grammar = new Grammar(name, language, info);
+      const wasm = new Uint8Array(await response.arrayBuffer());
+      const language = await Language.load(wasm);
+      const grammar = new Grammar(name, language, info, readQueries(wasm, info.queries));
       loaded.set(name, grammar);
       return grammar;
     })();

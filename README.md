@@ -139,7 +139,10 @@ The build has no per-language code. It picks up every `languages/*/tree-sitter.j
 
 - builds `tree-sitter-<name>.wasm` from `src/grammar.json` with [compiler](compiler)
 - bundles its queries: the paths `tree-sitter.json` lists, or else `queries/<kind>.scm` if it exists
+- compiles those queries and stores the result in the `.wasm`, so that pages do not have to
 - takes `title`, `scope` and `file-types` for `Forest.languageForFile`
 - puts every file in `examples/` on the demo page
 
 The web-tree-sitter version in `package.json` must support grammar ABI 15, which [compiler](compiler) writes.
+It must also be the `LAYOUT_VERSION` in [web/queries.js](web/queries.js), since compiled queries are copied straight into its memory.
+The build fails if it is not.
