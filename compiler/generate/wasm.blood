@@ -3,6 +3,9 @@ namespace ts.gen
 // A language as a WebAssembly module, of the kind that web-tree-sitter loads: position-independent,
 // with a `dylink.0` section, as Emscripten's side modules are. Its memory holds the same tables as
 // the C parser. The lexers are tables as well here, and one function that runs them.
+//
+// In the file, the large tables are packed. They are unpacked into memory after the module's data
+// when `__wasm_apply_data_relocs` runs, which is before anything else.
 
 /// In the lexer's tables: no token, or no transition.
 const NOWHERE: u32 = 0xFFFF
@@ -12,6 +15,44 @@ struct Memory {
     bytes: Vec<u8> = []
     /// Places of pointers, and where they point.
     pointers: Vec<(u32, u32)> = []
+    /// How much is unpacked after the data. Places there are `LATER` plus an offset, until it is
+    /// known where the data ends.
+    unpacked: u32 = 0
+    runs: Vec<Runs> = []
+}
+
+const LATER: u32 = 0x8000_0000
+
+/// A packed list of 16-bit numbers. What is packed is how each differs from the one `stride`
+/// before it plus `step`: the number of zeros, a difference, the number of zeros, and so on.
+@derive(Copy)
+struct Runs {
+    from: u32
+    to: u32
+    count: u32
+    stride: u32
+    step: u32
+}
+
+/// Pack a list. Returns the place where it will be unpacked, which is a multiple of 4.
+priv fn Memory.packed(mut m: Memory, list: Vec<u32>, stride: u32, step: u32) -> u32 {
+    let to = (m.unpacked + 3) & ~3u32
+    m.runs.push(Runs { from: m.here(), to: LATER | to, count: list.len().to_u32(), stride, step })
+    m.unpacked = to + list.len().to_u32() * 2
+    let zeros: u32 = 0
+    for i in 0..list.len() {
+        let before = if i >= stride.to_u64() { list[i - stride.to_u64()] } else { 0 }
+        let difference = ((list[i] & 0xFFFF) + 0x2_0000 - (before & 0xFFFF) - step) & 0xFFFF
+        if difference == 0 {
+            zeros += 1
+            continue
+        }
+        put_unsigned(mut m.bytes, zeros)
+        put_signed(mut m.bytes, if difference < 0x8000 { difference.to_i32() } else { difference.to_i32() - 0x1_0000 })
+        zeros = 0
+    }
+    put_unsigned(mut m.bytes, zeros)
+    LATER | to
 }
 
 priv fn Memory.here(m: Memory) -> u32 { m.bytes.len().to_u32() }
@@ -60,22 +101,36 @@ priv fn Memory.texts(mut m: Memory, texts: Vec<str>) -> u32 {
 /// Write a language as a WebAssembly module.
 pub fn render_wasm(l: ts.rt.Language, version: (u32, u32, u32)) -> Vec<u8> fails { GenError } {
     let m = Memory {}
+    // This has to be first: the lists that it needs while unpacking are where others go later.
+    let tables = pack_tables(mut m, l)
     let main = add_lex_table(mut m, l.lexer)?
     let keywords = if l.word == 0 { 0 } else { add_lex_table(mut m, l.keywords)? }
-    let language = add_language(mut m, l, version)?
-    let list = m.align(4)
+    let language = add_language(mut m, l, tables, version)?
+
+    let streams = m.align(4)
+    for _ in 0..STREAMS { m.u32(0) }
+    let runs = std.mem.replace(mut m.runs, [])
     let pointers = std.mem.replace(mut m.pointers, [])
+    let list = m.here()
+    let end = list + pointers.len().to_u32() * 8
     for (from, to) in pointers {
         m.u32(from)
-        m.u32(to)
+        m.u32(resolved(to, end))
     }
-    module_of(l, m, Places { main, keywords, language, pointers: list, pointers_end: m.here() })
+    let needed = tables.lists - LATER + tables.lists_size
+    module_of(l, m, Places {
+        main: resolved(main, end), keywords: resolved(keywords, end), language, pointers: list, end, streams, tables, runs
+        size: end + (if needed > m.unpacked { needed } else { m.unpacked })
+    })
 }
+
+/// A place, given where the data ends.
+priv fn resolved(place: u32, end: u32) -> u32 { if place & LATER == 0 { place } else { end + (place & ~LATER) } }
 
 // ---- The language ----------------------------------------------------------------------------------
 
 /// Add the tables, and the `TSLanguage` that points to them. Returns the place of that.
-priv fn add_language(mut m: Memory, l: ts.rt.Language, version: (u32, u32, u32)) -> u32 fails { GenError } {
+priv fn add_language(mut m: Memory, l: ts.rt.Language, tables: PackedTables, version: (u32, u32, u32)) -> u32 fails { GenError } {
     let states = l.state_count()
     let names = m.texts(l.names)
     let name = m.text(l.name)
@@ -97,10 +152,11 @@ priv fn add_language(mut m: Memory, l: ts.rt.Language, version: (u32, u32, u32))
     }
     m.u16(0)
 
-    let aliases = m.here()
+    let sequences: Vec<u32> = []
     for a in l.aliases {
-        for i in 0..l.longest_production.to_u64() { m.u16(if i < a.len() { a[i] } else { 0 }) }
+        for i in 0..l.longest_production.to_u64() { sequences.push(if i < a.len() { a[i] } else { 0 }) }
     }
+    let aliases = m.packed(sequences, l.longest_production, 0)
 
     let field_names: u32 = 0
     let slices: u32 = 0
@@ -125,18 +181,18 @@ priv fn add_language(mut m: Memory, l: ts.rt.Language, version: (u32, u32, u32))
         }
     }
 
-    let modes = m.align(2)
+    let lex_modes: Vec<u32> = []
     for i in 0..states.to_u64() {
-        m.u16(l.lex_states[i])
-        m.u16(0)
-        m.u16(l.reserved_ids[i])
+        lex_modes.push(l.lex_states[i])
+        lex_modes.push(0)
+        lex_modes.push(l.reserved_ids[i])
     }
-    let primary = m.here()
-    for i in 0..states.to_u64() { m.u16(l.primary[i]) }
+    let modes = m.packed(lex_modes, 3, 0)
+    let primary = m.packed(l.primary, 1, 1)
 
     let longest_set: u64 = 0
     for set in l.reserved { if set.len() > longest_set { longest_set = set.len() } }
-    let reserved = m.here()
+    let reserved = m.align(2)
     for set in l.reserved {
         for i in 0..longest_set { m.u16(if i < set.len() { set[i] } else { 0 }) }
     }
@@ -164,20 +220,8 @@ priv fn add_language(mut m: Memory, l: ts.rt.Language, version: (u32, u32, u32))
     for (_, subtypes) in l.supertypes { for s in subtypes { m.u16(s) } }
 
     let actions = add_actions(mut m, l)?
-    let dense = m.here()
-    for state in 0..l.large_states.to_u64() {
-        for s in 0..l.symbol_count.to_u64() { m.u16(table_value(l, l.dense[state * l.symbol_count.to_u64() + s], s.to_u32())) }
-    }
     let has_small = states > l.large_states
-    let starts: Vec<u32> = []
-    let small = m.here()
-    for state in l.large_states..states {
-        starts.push((m.here() - small) / 2)
-        add_small_state(mut m, l, state)
-    }
-    let small_map = m.align(4)
-    for s in starts { m.u32(s) }
-
+    let _ = m.align(4)
     let at = m.here()
     m.u32(15)
     m.u32(l.symbol_count)
@@ -189,8 +233,8 @@ priv fn add_language(mut m: Memory, l: ts.rt.Language, version: (u32, u32, u32))
     m.u32(l.aliases.len().to_u32())
     m.u32(l.fields.len().to_u32() - 1)
     m.u32(l.longest_production)
-    m.pointer(dense)
-    for p in [small, small_map] { if has_small { m.pointer(p) } else { m.u32(0) } }
+    m.pointer(tables.dense)
+    for p in [tables.small, tables.small_map] { if has_small { m.pointer(p) } else { m.u32(0) } }
     m.pointer(actions)
     m.pointer(names)
     for p in [field_names, slices, entries] { if l.fields.len() > 1 { m.pointer(p) } else { m.u32(0) } }
@@ -279,31 +323,145 @@ priv fn add_shift(mut m: Memory, to: u32, extra: bool, repetition: bool) {
     m.u16(0)
 }
 
-/// Add groups of symbols that do the same: how many there are, and for each one the entry, the
-/// number of symbols, and the symbols. In `scan`, those of a group are next to each other.
-priv fn add_small_state(mut m: Memory, l: ts.rt.Language, state: u32) {
+// ---- The parse table ----------------------------------------------------------------------------------
+
+// What a state does is a list of groups: a value, and the symbols that have it. The symbols are in
+// few different lists, and which lists a state has is its shape, of which there are few as well.
+// Packed, there are three streams of numbers:
+//
+//   lists   each symbol list: its length, and the difference from each symbol to the next
+//           each shape: how many groups, and the difference from each symbol list to the next
+//   shapes  by state, the difference of its shape to that of the state before
+//   values  by state and group, the difference to the last state of that shape
+struct PackedTables {
+    lists_from: u32
+    shapes_from: u32
+    values_from: u32
+    list_count: u32
+    shape_count: u32
+    /// Where they are unpacked to.
+    dense: u32
+    small: u32
+    small_map: u32
+    /// While unpacking, the lists and then the shapes are there, with a table of places before each.
+    lists: u32
+    shapes: u32
+    lists_size: u32
+}
+
+struct Lists {
+    ids: Map<Vec<u32>, u32> = Map.new()
+    count: u32 = 0
+    /// How many numbers are in all of them.
+    total: u32 = 0
+    packed: Vec<u8> = []
+}
+
+/// The number of a list, which is added if it is new.
+priv fn Lists.number(mut x: Lists, list: Vec<u32>) -> u32 {
+    if x.ids.lookup(list) is .Some(known) { return known }
+    let id = x.count
+    put_unsigned(mut x.packed, list.len().to_u32())
+    let before: u32 = 0
+    for e in list {
+        put_signed(mut x.packed, e.to_i32() - before.to_i32())
+        before = e
+    }
+    x.total += list.len().to_u32()
+    x.count += 1
+    x.ids.insert(list.clone(), id)
+    id
+}
+
+priv fn pack_tables(mut m: Memory, l: ts.rt.Language) -> PackedTables {
+    let symbols = Lists {}
+    let shapes = Lists {}
+    // The values of the last state, by shape.
+    let last: Vec<Vec<u32>> = []
+    let shape_stream: Vec<u8> = []
+    let value_stream: Vec<u8> = []
+    let shape_before: u32 = 0
+    let small_size: u32 = 0
+    for state in 0..l.state_count() {
+        let is_small = state >= l.large_states
+        let groups = if is_small { small_groups(l, state) } else { dense_groups(l, state) }
+        let parts: Vec<(u32, u32)> = []
+        if is_small { small_size += 2 }
+        for (value, list) in groups {
+            parts.push((symbols.number(list), value))
+            if is_small { small_size += 4 + list.len().to_u32() * 2 }
+        }
+        // The compact table has to keep its order.
+        if !is_small { parts.sort_by { a, b => a.0.cmp(b.0) } }
+        let shape: Vec<u32> = []
+        for (list, _) in parts { shape.push(list) }
+        let id = shapes.number(shape)
+        if id.to_u64() == last.len() { last.push(Vec.filled(parts.len(), 0)) }
+        put_signed(mut shape_stream, id.to_i32() - shape_before.to_i32())
+        shape_before = id
+        for i in 0..parts.len() {
+            put_signed(mut value_stream, parts[i].1.to_i32() - last[id][i].to_i32())
+            last[id][i] = parts[i].1
+        }
+    }
+
+    let lists_from = m.here()
+    put_bytes(mut m.bytes, symbols.packed)
+    put_bytes(mut m.bytes, shapes.packed)
+    let shapes_from = m.here()
+    put_bytes(mut m.bytes, shape_stream)
+    let values_from = m.here()
+    put_bytes(mut m.bytes, value_stream)
+
+    let small = l.large_states * l.symbol_count * 2
+    let small_map = (small + small_size + 3) & ~3u32
+    let lists = small_map + (l.state_count() - l.large_states) * 4
+    // A list is its length and the symbols, of 2 bytes each. A shape is its length, of 4 bytes, and
+    // for each group the address of the list and the last value.
+    let shapes_at = (lists + symbols.count * 4 + (symbols.count + symbols.total) * 2 + 3) & ~3u32
+    m.unpacked = lists
+    PackedTables {
+        lists_from, shapes_from, values_from, list_count: symbols.count, shape_count: shapes.count, dense: LATER, small: LATER | small
+        small_map: LATER | small_map, lists: LATER | lists, shapes: LATER | shapes_at
+        lists_size: shapes_at - lists + shapes.count * 8 + shapes.total * 8
+    }
+}
+
+/// The groups of a state in the full table.
+priv fn dense_groups(l: ts.rt.Language, state: u32) -> Vec<(u32, Vec<u32>)> {
+    let groups: Vec<(u32, Vec<u32>)> = []
+    let group_of = Memo.new()
+    let base = state.to_u64() * l.symbol_count.to_u64()
+    for s in 0..l.symbol_count {
+        let value = table_value(l, l.dense[base + s.to_u64()], s)
+        if value == 0 { continue }
+        let k = group_of.number(value.to_u64() * 2 + (if s < l.token_count { 0u64 } else { 1u64 }))
+        if k.to_u64() == groups.len() { groups.push((value, [])) }
+        groups[k].1.push(s)
+    }
+    groups
+}
+
+/// The groups of a state in the compact table. In `scan`, the symbols of a group are next to each
+/// other.
+priv fn small_groups(l: ts.rt.Language, state: u32) -> Vec<(u32, Vec<u32>)> {
+    let groups: Vec<(u32, Vec<u32>)> = []
     let k = state - l.large_states
-    let count_at = m.bytes.len()
-    m.u16(0)
-    let groups: u32 = 0
     let i = l.starts[k]
     while i < l.starts[k + 1] {
         let sym = l.scan[i].to_u32()
         let value = table_value(l, l.cell(state, sym), sym)
-        let end = i + 1
-        while end < l.starts[k + 1] {
-            let other = l.scan[end].to_u32()
+        let list: Vec<u32> = [sym]
+        i += 1
+        while i < l.starts[k + 1] {
+            let other = l.scan[i].to_u32()
             if (other < l.token_count) != (sym < l.token_count) || table_value(l, l.cell(state, other), other) != value { break }
-            end += 1
+            list.push(other)
+            i += 1
         }
-        m.u16(value)
-        m.u16(end - i)
-        for x in i..end { m.u16(l.scan[x].to_u32()) }
-        groups += 1
-        i = end
+        groups.push((value, move list))
     }
-    m.bytes[count_at] = (groups & 0xFF).to_u8()
-    m.bytes[count_at + 1] = (groups >> 8u32).to_u8()
+    groups
 }
 
 // ---- Lexer tables ------------------------------------------------------------------------------------
@@ -344,49 +502,53 @@ priv fn add_lex_table(mut m: Memory, t: ts.rt.LexTable) -> u32 fails { GenError 
         class_of.push(class)
     }
 
-    let parts = Memory {}
-    let base = RECORDS_AT + states.to_u32() * RECORD_SIZE
-    let rows: Map<Vec<u32>, u32> = Map.new()
-    let lists: Map<Vec<u32>, u32> = Map.new()
-    let records: Vec<(u32, u32)> = []
+    // First the rows, and then the ranges.
+    let rows: Vec<u32> = []
+    let ranges: Vec<u32> = []
+    let row_ids: Map<Vec<u32>, u32> = Map.new()
+    let range_ids: Map<Vec<u32>, u32> = Map.new()
+    let places: Vec<(u32, u32)> = []
     for s in 0..states {
         let list: Vec<u32> = []
         for i in t.starts[s]..t.starts[s + 1] {
             let r = t.ranges[i]
-            list.push(r.first)
-            list.push(r.last)
-            list.push(r.next)
+            for x in [r.first, r.last, r.next] {
+                list.push(x & 0xFFFF)
+                list.push(x >> 16u32)
+            }
         }
-        let list_at = lists.lookup(list) ?? NONE32
-        if list_at == NONE32 {
-            list_at = base + parts.align(4)
-            for x in list { parts.u32(x) }
-            lists.insert(move list, list_at)
+        let list_at = range_ids.lookup(list) ?? ranges.len().to_u32()
+        if list_at.to_u64() == ranges.len() && list.len() > 0 {
+            for x in list { ranges.push(x) }
+            range_ids.insert(move list, list_at)
         }
         let row: Vec<u32> = []
         for c in examples { row.push(t.ascii[s * 128 + c]) }
-        let row_at = rows.lookup(row) ?? NONE32
-        if row_at == NONE32 {
-            row_at = base + parts.align(2)
-            for x in row { parts.u16(x) }
-            rows.insert(move row, row_at)
+        let row_at = row_ids.lookup(row) ?? rows.len().to_u32()
+        if row_at.to_u64() == rows.len() {
+            for x in row { rows.push(x) }
+            row_ids.insert(move row, row_at)
         }
-        records.push((row_at, list_at))
+        places.push((row_at, list_at))
     }
+    let rows_at = RECORDS_AT + states.to_u32() * RECORD_SIZE
+    let ranges_at = (rows_at + rows.len().to_u32() * 2 + 3) & ~3u32
 
-    let at = m.align(4)
-    m.u32(states.to_u32())
-    for c in class_of { m.u8(c) }
+    let head: Vec<u32> = [states.to_u32() & 0xFFFF, states.to_u32() >> 16u32]
+    for i in 0..64u64 { head.push(class_of[i * 2] | (class_of[i * 2 + 1] << 8u32)) }
+    let records: Vec<u32> = []
     for s in 0..states {
-        m.u32(records[s].0)
-        m.u32(records[s].1)
-        m.u32(t.starts[s + 1] - t.starts[s])
-        m.u16(t.accept[s])
-        m.u16(t.at_end[s])
-        m.u16(t.on_invalid[s])
-        m.u16(t.on_surrogate[s])
+        for x in [rows_at + places[s].0 * 2, ranges_at + places[s].1 * 2, t.starts[s + 1] - t.starts[s]] {
+            records.push(x & 0xFFFF)
+            records.push(x >> 16u32)
+        }
+        for x in [t.accept[s], t.at_end[s], t.on_invalid[s], t.on_surrogate[s]] { records.push(x) }
     }
-    for b in parts.bytes { m.bytes.push(b) }
+    // These end up right after each other.
+    let at = m.packed(head, 1, 0)
+    let _ = m.packed(records, RECORD_SIZE / 2, 0)
+    let _ = m.packed(rows, examples.len().to_u32(), 0)
+    let _ = m.packed(ranges, RANGE_SIZE / 2, 0)
     at
 }
 
@@ -396,9 +558,15 @@ struct Places {
     main: u32
     keywords: u32
     language: u32
-    /// Pairs of the place of a pointer and what it points to.
+    /// Pairs of the place of a pointer and what it points to. They are the end of the data.
     pointers: u32
-    pointers_end: u32
+    end: u32
+    /// Where the unpacking functions keep the addresses they read from.
+    streams: u32
+    tables: PackedTables
+    runs: Vec<Runs>
+    /// How much memory all of it needs.
+    size: u32
 }
 
 priv fn put_unsigned(mut out: Vec<u8>, x: u32) {
@@ -409,6 +577,9 @@ priv fn put_unsigned(mut out: Vec<u8>, x: u32) {
     }
     out.push(left.to_u8())
 }
+
+/// Put a number that is often close to 0: 0, -1, 1, -2, and so on are 0, 1, 2, 3.
+priv fn put_signed(mut out: Vec<u8>, x: i32) { put_unsigned(mut out, if x < 0 { (-(x + 1)).to_u32() * 2 + 1 } else { x.to_u32() * 2 }) }
 
 priv fn put_bytes(mut out: Vec<u8>, bytes: Vec<u8>) { for b in bytes { out.push(b) } }
 
@@ -439,12 +610,20 @@ const TYPE_MARK: u32 = 3
 const TYPE_EOF: u32 = 4
 const TYPE_RUN: u32 = 5
 const TYPE_ADVANCE: u32 = 6
+const TYPE_RUNS: u32 = 7
+
+/// Streams that are read at the same time.
+const STREAMS: u32 = 3
 
 // Functions, in order. The last one is only there if the language has a word token.
 const FN_LANGUAGE: u32 = 0
 const FN_POINTERS: u32 = 1
 const FN_RUN: u32 = 2
-const FN_LEX: u32 = 3
+const FN_READ: u32 = 3
+const FN_READ_SIGNED: u32 = 4
+const FN_RUNS: u32 = 5
+const FN_TABLES: u32 = 6
+const FN_LEX: u32 = 7
 
 // Imported globals.
 const MEMORY_BASE: u32 = 0
@@ -456,7 +635,7 @@ priv fn module_of(l: ts.rt.Language, m: Memory, at: Places) -> Vec<u8> {
 
     // How much memory (a multiple of 4) and how many table slots the module needs.
     let needs: Vec<u8> = []
-    put_unsigned(mut needs, m.here())
+    put_unsigned(mut needs, at.size)
     needs.push(2)
     put_unsigned(mut needs, lexers)
     needs.push(0)
@@ -467,7 +646,7 @@ priv fn module_of(l: ts.rt.Language, m: Memory, at: Places) -> Vec<u8> {
     put_section(mut out, 0, dylink)
 
     put_section(mut out, 1, [
-        7
+        8
         0x60, 0, 0
         0x60, 0, 1, I32
         0x60, 2, I32, I32, 1, I32
@@ -475,6 +654,7 @@ priv fn module_of(l: ts.rt.Language, m: Memory, at: Places) -> Vec<u8> {
         0x60, 1, I32, 1, I32
         0x60, 3, I32, I32, I32, 1, I32
         0x60, 2, I32, I32, 0
+        0x60, 5, I32, I32, I32, I32, I32, 0
     ])
 
     let imports: Vec<u8> = [4]
@@ -493,7 +673,7 @@ priv fn module_of(l: ts.rt.Language, m: Memory, at: Places) -> Vec<u8> {
 
     let functions: Vec<u8> = []
     put_unsigned(mut functions, FN_LEX + lexers)
-    for x in [TYPE_GET, TYPE_ACTION, TYPE_RUN] { put_unsigned(mut functions, x) }
+    for x in [TYPE_GET, TYPE_ACTION, TYPE_RUN, TYPE_EOF, TYPE_EOF, TYPE_RUNS, TYPE_ACTION] { put_unsigned(mut functions, x) }
     for _ in 0..lexers { put_unsigned(mut functions, TYPE_LEX) }
     put_section(mut out, 3, functions)
 
@@ -515,6 +695,10 @@ priv fn module_of(l: ts.rt.Language, m: Memory, at: Places) -> Vec<u8> {
     put_sized(mut code, language_code(at))
     put_sized(mut code, pointers_code(at, lexers))
     put_sized(mut code, run_code())
+    put_sized(mut code, read_code())
+    put_sized(mut code, read_signed_code())
+    put_sized(mut code, runs_code(at))
+    put_sized(mut code, tables_code(l, at))
     put_sized(mut code, lex_code(at.main))
     if lexers == 2 { put_sized(mut code, lex_code(at.keywords)) }
     put_section(mut out, 10, code)
@@ -585,6 +769,43 @@ priv fn Code.call_lexer(mut c: Code, offset: u32, of: u32) {
 
 priv fn Code.end(mut c: Code) { c.op(0x0B) }
 
+priv fn Code.call(mut c: Code, function: u32) { c.with(0x10, function) }
+
+/// Add a number to a local.
+priv fn Code.step(mut c: Code, x: u32, by: u32) {
+    c.get(x)
+    c.number(by)
+    c.op(ADD)
+    c.set(x)
+}
+
+/// Repeat what comes until `end_loop`. Leave with `leave_if`, outside of other blocks.
+priv fn Code.start_loop(mut c: Code) {
+    c.with(BLOCK, VOID.to_u32())
+    c.with(LOOP, VOID.to_u32())
+}
+
+priv fn Code.leave_if(mut c: Code) { c.with(GO_IF, 1) }
+
+priv fn Code.end_loop(mut c: Code) {
+    c.with(GO, 0)
+    c.end()
+    c.end()
+}
+
+/// Push the next number of a stream.
+priv fn Code.read(mut c: Code, at: Places, stream: u32, is_signed: bool) {
+    c.address(at.streams + stream * 4)
+    c.call(if is_signed { FN_READ_SIGNED } else { FN_READ })
+}
+
+/// Start to read a stream, at a place.
+priv fn Code.open(mut c: Code, at: Places, stream: u32, place: u32) {
+    c.address(at.streams + stream * 4)
+    c.address(place)
+    c.memory(STORE, 0)
+}
+
 const BLOCK: u8 = 0x02
 const LOOP: u8 = 0x03
 const IF: u8 = 0x04
@@ -605,8 +826,11 @@ const LESS: u8 = 0x49
 const GREATER: u8 = 0x4B
 const AT_LEAST: u8 = 0x4F
 const ADD: u8 = 0x6A
+const SUBTRACT: u8 = 0x6B
 const TIMES: u8 = 0x6C
 const AND: u8 = 0x71
+const OR: u8 = 0x72
+const XOR: u8 = 0x73
 const SHIFT_LEFT: u8 = 0x74
 const SHIFT_RIGHT: u8 = 0x76
 
@@ -617,10 +841,19 @@ priv fn language_code(at: Places) -> Vec<u8> {
     c.bytes
 }
 
-/// Fill in all pointers, now that it is known where the module is.
+/// Unpack all tables, and fill in all pointers, now that it is known where the module is.
 priv fn pointers_code(at: Places, lexers: u32) -> Vec<u8> {
     let next: u32 = 0
     let c = Code.new(1)
+    c.call(FN_TABLES)
+    for r in at.runs {
+        c.address(resolved(r.to, at.end))
+        c.address(r.from)
+        c.number(r.count * 2)
+        c.number(r.stride * 2)
+        c.number(r.step)
+        c.call(FN_RUNS)
+    }
     c.address(at.pointers)
     c.set(next)
     c.with(LOOP, VOID.to_u32())
@@ -637,7 +870,7 @@ priv fn pointers_code(at: Places, lexers: u32) -> Vec<u8> {
     c.number(8)
     c.op(ADD)
     c.with(0x22, next)
-    c.address(at.pointers_end)
+    c.address(at.end)
     c.op(LESS)
     c.with(GO_IF, 0)
     c.end()
@@ -658,9 +891,429 @@ priv fn lex_code(table: u32) -> Vec<u8> {
     c.get(0)
     c.get(1)
     c.address(table)
-    c.with(0x10, FN_RUN)
+    c.call(FN_RUN)
     c.end()
     c.bytes
+}
+
+/// Read a number from a stream, given where its address is.
+///
+///     let from = *stream
+///     loop {
+///         number |= (*from & 127) << shift
+///         shift += 7
+///         from += 1
+///         if the byte was less than 128 { break }
+///     }
+///     *stream = from
+priv fn read_code() -> Vec<u8> {
+    let stream: u32 = 0
+    let from: u32 = 1
+    let byte: u32 = 2
+    let shift: u32 = 3
+    let number: u32 = 4
+    let c = Code.new(4)
+    c.get(stream)
+    c.memory(LOAD, 0)
+    c.set(from)
+    c.with(LOOP, VOID.to_u32())
+    c.get(from)
+    c.memory(LOAD8, 0)
+    c.set(byte)
+    c.get(byte)
+    c.number(127)
+    c.op(AND)
+    c.get(shift)
+    c.op(SHIFT_LEFT)
+    c.get(number)
+    c.op(OR)
+    c.set(number)
+    c.step(shift, 7)
+    c.step(from, 1)
+    c.get(byte)
+    c.number(128)
+    c.op(AT_LEAST)
+    c.with(GO_IF, 0)
+    c.end()
+    c.get(stream)
+    c.get(from)
+    c.memory(STORE, 0)
+    c.get(number)
+    c.end()
+    c.bytes
+}
+
+/// The same for a number from `put_signed`.
+priv fn read_signed_code() -> Vec<u8> {
+    let number: u32 = 1
+    let c = Code.new(1)
+    c.get(0)
+    c.call(FN_READ)
+    c.set(number)
+    c.get(number)
+    c.number(1)
+    c.op(SHIFT_RIGHT)
+    c.number(0)
+    c.get(number)
+    c.number(1)
+    c.op(AND)
+    c.op(SUBTRACT)
+    c.op(XOR)
+    c.end()
+    c.bytes
+}
+
+/// Unpack a list, given two addresses, and its size and stride in bytes.
+///
+///     let start = to
+///     let end = to + size
+///     let zeros = read()
+///     while to < end {
+///         let difference = 0
+///         if zeros == 0 {
+///             difference = read_signed()
+///             zeros = read()
+///         } else {
+///             zeros -= 1
+///         }
+///         if to - start >= stride { difference += *(to - stride) }
+///         *to = difference + step
+///         to += 2
+///     }
+priv fn runs_code(at: Places) -> Vec<u8> {
+    let to: u32 = 0
+    let from: u32 = 1
+    let size: u32 = 2
+    let stride: u32 = 3
+    let step: u32 = 4
+    let start: u32 = 5
+    let zeros: u32 = 6
+    let difference: u32 = 7
+    let c = Code.new(3)
+    c.address(at.streams)
+    c.get(from)
+    c.memory(STORE, 0)
+    c.get(to)
+    c.set(start)
+    c.read(at, 0, false)
+    c.set(zeros)
+    c.start_loop()
+    c.get(to)
+    c.get(start)
+    c.op(SUBTRACT)
+    c.get(size)
+    c.op(AT_LEAST)
+    c.leave_if()
+    c.get(zeros)
+    c.with(IF, VOID.to_u32())
+    c.number(0)
+    c.set(difference)
+    c.get(zeros)
+    c.number(1)
+    c.op(SUBTRACT)
+    c.set(zeros)
+    c.op(ELSE)
+    c.read(at, 0, true)
+    c.set(difference)
+    c.read(at, 0, false)
+    c.set(zeros)
+    c.end()
+    c.get(to)
+    c.get(start)
+    c.op(SUBTRACT)
+    c.get(stride)
+    c.op(AT_LEAST)
+    c.with(IF, VOID.to_u32())
+    c.get(to)
+    c.get(stride)
+    c.op(SUBTRACT)
+    c.memory(LOAD16, 0)
+    c.get(difference)
+    c.op(ADD)
+    c.set(difference)
+    c.end()
+    c.get(to)
+    c.get(difference)
+    c.get(step)
+    c.op(ADD)
+    c.memory(STORE16, 0)
+    c.step(to, 2)
+    c.end_loop()
+    c.end()
+    c.bytes
+}
+
+/// Unpack the parse tables. See `PackedTables`. The full table is all zeros before.
+///
+///     for each list {
+///         places[i] = to
+///         write its length and symbols
+///     }
+///     for each shape {
+///         places[i] = to
+///         write its length, and for each group the address of its list and 0
+///     }
+///     for state in 0..states {
+///         group = the shape's first group, and end = where its groups end
+///         if state >= large_states {
+///             small_map[state - large_states] = (to - small) / 2
+///             write the number of groups
+///         }
+///         while group != end {
+///             value = group.last += read_signed(values)
+///             if state >= large_states {
+///                 write the value, and copy the list
+///             } else {
+///                 for symbol in the list { row[symbol] = value }
+///             }
+///         }
+///         if state < large_states { row += the size of a row }
+///     }
+priv fn tables_code(l: ts.rt.Language, at: Places) -> Vec<u8> {
+    let t = at.tables
+    let to: u32 = 0
+    let i: u32 = 1
+    let left: u32 = 2
+    let number: u32 = 3
+    let state: u32 = 4
+    let shape: u32 = 5
+    let group: u32 = 6
+    let end: u32 = 7
+    let value: u32 = 8
+    let list: u32 = 9
+    let row: u32 = 10
+    let lists = resolved(t.lists, at.end)
+    let shapes = resolved(t.shapes, at.end)
+    let c = Code.new(11)
+    c.open(at, 0, t.lists_from)
+    c.open(at, 1, t.shapes_from)
+    c.open(at, 2, t.values_from)
+
+    c.address(lists + t.list_count * 4)
+    c.set(to)
+    c.start_loop()
+    c.get(i)
+    c.number(t.list_count)
+    c.op(EQUAL)
+    c.leave_if()
+    c.store_place(lists, i, to)
+    c.read(at, 0, false)
+    c.set(left)
+    c.get(to)
+    c.get(left)
+    c.memory(STORE16, 0)
+    c.step(to, 2)
+    c.number(0)
+    c.set(number)
+    c.start_loop()
+    c.get(left)
+    c.op(IS_ZERO)
+    c.leave_if()
+    c.get(number)
+    c.read(at, 0, true)
+    c.op(ADD)
+    c.set(number)
+    c.get(to)
+    c.get(number)
+    c.memory(STORE16, 0)
+    c.step(to, 2)
+    c.get(left)
+    c.number(1)
+    c.op(SUBTRACT)
+    c.set(left)
+    c.end_loop()
+    c.step(i, 1)
+    c.end_loop()
+
+    c.address(shapes + t.shape_count * 4)
+    c.set(to)
+    c.number(0)
+    c.set(i)
+    c.start_loop()
+    c.get(i)
+    c.number(t.shape_count)
+    c.op(EQUAL)
+    c.leave_if()
+    c.store_place(shapes, i, to)
+    c.read(at, 0, false)
+    c.set(left)
+    c.get(to)
+    c.get(left)
+    c.memory(STORE, 0)
+    c.step(to, 4)
+    c.number(0)
+    c.set(number)
+    c.start_loop()
+    c.get(left)
+    c.op(IS_ZERO)
+    c.leave_if()
+    c.get(number)
+    c.read(at, 0, true)
+    c.op(ADD)
+    c.set(number)
+    c.get(to)
+    c.load_place(lists, number)
+    c.memory(STORE, 0)
+    c.get(to)
+    c.number(0)
+    c.memory(STORE, 4)
+    c.step(to, 8)
+    c.get(left)
+    c.number(1)
+    c.op(SUBTRACT)
+    c.set(left)
+    c.end_loop()
+    c.step(i, 1)
+    c.end_loop()
+
+    c.address(resolved(t.small, at.end))
+    c.set(to)
+    c.address(resolved(t.dense, at.end))
+    c.set(row)
+    c.start_loop()
+    c.get(state)
+    c.number(l.state_count())
+    c.op(EQUAL)
+    c.leave_if()
+    c.get(shape)
+    c.read(at, 1, true)
+    c.op(ADD)
+    c.set(shape)
+    c.load_place(shapes, shape)
+    c.set(group)
+    c.get(group)
+    c.memory(LOAD, 0)
+    c.set(left)
+    c.step(group, 4)
+    c.get(group)
+    c.get(left)
+    c.number(3)
+    c.op(SHIFT_LEFT)
+    c.op(ADD)
+    c.set(end)
+
+    c.get(state)
+    c.number(l.large_states)
+    c.op(AT_LEAST)
+    c.with(IF, VOID.to_u32())
+    c.get(state)
+    c.number(l.large_states)
+    c.op(SUBTRACT)
+    c.set(i)
+    c.get(to)
+    c.address(resolved(t.small, at.end))
+    c.op(SUBTRACT)
+    c.number(1)
+    c.op(SHIFT_RIGHT)
+    c.set(number)
+    c.store_place(resolved(t.small_map, at.end), i, number)
+    c.get(to)
+    c.get(left)
+    c.memory(STORE16, 0)
+    c.step(to, 2)
+    c.end()
+
+    c.start_loop()
+    c.get(group)
+    c.get(end)
+    c.op(EQUAL)
+    c.leave_if()
+    c.get(group)
+    c.memory(LOAD, 4)
+    c.read(at, 2, true)
+    c.op(ADD)
+    c.set(value)
+    c.get(group)
+    c.get(value)
+    c.memory(STORE, 4)
+    c.get(group)
+    c.memory(LOAD, 0)
+    c.set(list)
+    c.get(list)
+    c.memory(LOAD16, 0)
+    c.set(left)
+    c.step(list, 2)
+    c.get(state)
+    c.number(l.large_states)
+    c.op(AT_LEAST)
+    c.with(IF, VOID.to_u32())
+    c.get(to)
+    c.get(value)
+    c.memory(STORE16, 0)
+    c.get(to)
+    c.get(left)
+    c.memory(STORE16, 2)
+    c.step(to, 4)
+    c.start_loop()
+    c.get(left)
+    c.op(IS_ZERO)
+    c.leave_if()
+    c.get(to)
+    c.get(list)
+    c.memory(LOAD16, 0)
+    c.memory(STORE16, 0)
+    c.step(to, 2)
+    c.next_symbol(list, left)
+    c.end_loop()
+    c.op(ELSE)
+    c.start_loop()
+    c.get(left)
+    c.op(IS_ZERO)
+    c.leave_if()
+    c.get(row)
+    c.get(list)
+    c.memory(LOAD16, 0)
+    c.number(1)
+    c.op(SHIFT_LEFT)
+    c.op(ADD)
+    c.get(value)
+    c.memory(STORE16, 0)
+    c.next_symbol(list, left)
+    c.end_loop()
+    c.end()
+    c.step(group, 8)
+    c.end_loop()
+
+    c.get(state)
+    c.number(l.large_states)
+    c.op(LESS)
+    c.with(IF, VOID.to_u32())
+    c.step(row, l.symbol_count * 2)
+    c.end()
+    c.step(state, 1)
+    c.end_loop()
+    c.end()
+    c.bytes
+}
+
+/// Go on to the next symbol of a list, with one less left.
+priv fn Code.next_symbol(mut c: Code, list: u32, left: u32) {
+    c.step(list, 2)
+    c.get(left)
+    c.number(1)
+    c.op(SUBTRACT)
+    c.set(left)
+}
+
+/// Push the entry of a table of addresses whose index is in a local.
+priv fn Code.load_place(mut c: Code, table: u32, index: u32) {
+    c.address(table)
+    c.get(index)
+    c.number(2)
+    c.op(SHIFT_LEFT)
+    c.op(ADD)
+    c.memory(LOAD, 0)
+}
+
+/// Set the entry of such a table to what is in a local.
+priv fn Code.store_place(mut c: Code, table: u32, index: u32, x: u32) {
+    c.address(table)
+    c.get(index)
+    c.number(2)
+    c.op(SHIFT_LEFT)
+    c.op(ADD)
+    c.get(x)
+    c.memory(STORE, 0)
 }
 
 // Parameters and locals of the function that runs a lexer.
@@ -872,4 +1525,15 @@ test "WebAssembly numbers" {
     c.number(64)
     c.number(NOWHERE)
     assert c.bytes == [0, 0x41, 63, 0x41, 0xC0, 0, 0x41, 0xFF, 0xFF, 3]
+    let signed: Vec<u8> = []
+    for x in [0i32, -1, 1, -65535] { put_signed(mut signed, x) }
+    assert signed == [0, 1, 2, 0xFD, 0xFF, 7]
+}
+
+test "packed lists" {
+    let m = Memory {}
+    // 2 zeros, +5, 1 zero, -1, 0 zeros.
+    assert m.packed([1, 2, 8, 9, 9], 1, 1) == LATER
+    assert m.bytes == [2, 10, 1, 1, 0]
+    assert m.packed([7], 1, 0) == LATER + 12 && m.unpacked == 14
 }

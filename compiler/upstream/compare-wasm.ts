@@ -39,7 +39,7 @@ class Module {
 
   constructor(file: string) {
     const bytes = readFileSync(file);
-    const memory = new WebAssembly.Memory({ initial: Math.ceil(bytes.length / 65536) + 32 });
+    const memory = new WebAssembly.Memory({ initial: 1024 });
     this.table = new WebAssembly.Table({ initial: 16, element: "anyfunc" });
     const constant = (value: number) => new WebAssembly.Global({ value: "i32", mutable: false }, value);
     const env = {

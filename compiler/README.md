@@ -84,6 +84,11 @@ only valid with the `Tree` it is from.
 The WebAssembly modules have the same tables as the C parser. Their lexers are not code for each
 state, but tables too, with one small function that runs them.
 
+In the file, the large tables are packed: each list of symbols is there once, and a state only says
+which lists it has and what they lead to. The module unpacks them itself when it is loaded, in
+`__wasm_apply_data_relocs`, so for web-tree-sitter there is no difference. All files together are
+about 85% smaller that way, or 44% when gzipped. It does not save memory.
+
 ## What is missing
 
 - **Incremental parsing.** Trees cannot be edited, and there is no `ts_tree_get_changed_ranges`.
