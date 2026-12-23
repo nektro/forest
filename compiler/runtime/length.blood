@@ -1,0 +1,60 @@
+namespace ts.rt
+
+/// A place in a text, or the distance between two places. Columns count bytes.
+@derive(Copy, Eq, Show)
+pub struct Length {
+    pub bytes: u32 = 0
+    pub row: u32 = 0
+    pub column: u32 = 0
+}
+
+pub const MAX: u32 = 0xFFFF_FFFF
+
+/// No place yet.
+const UNDEFINED: Length = Length { column: 1 }
+
+pub fn Length.is_undefined(a: Length) -> bool { a.bytes == 0 && a.column != 0 }
+
+/// The place `b` after `a`.
+@overflow(wrap)
+pub fn Length.plus(a: Length, b: Length) -> Length {
+    if b.row > 0 { Length { bytes: a.bytes + b.bytes, row: a.row + b.row, column: b.column } }
+    else { Length { bytes: a.bytes + b.bytes, row: a.row, column: a.column + b.column } }
+}
+
+/// The distance to `a` from the place `b` before it.
+pub fn Length.minus(a: Length, b: Length) -> Length {
+    let bytes = if a.bytes >= b.bytes { a.bytes - b.bytes } else { 0 }
+    if a.row > b.row { Length { bytes, row: a.row - b.row, column: a.column } }
+    else { Length { bytes, row: 0, column: if a.column >= b.column { a.column - b.column } else { 0 } } }
+}
+
+/// `a.minus(b)`, or nothing if `a` is not after `b`.
+pub fn Length.past(a: Length, b: Length) -> Length { if a.bytes > b.bytes { a.minus(b) } else { Length {} } }
+
+/// Whether the row and column of `a` come before those of `b`.
+pub fn Length.point_before(a: Length, b: Length) -> bool { a.row < b.row || (a.row == b.row && a.column < b.column) }
+
+pub fn Length.same_point(a: Length, b: Length) -> bool { a.row == b.row && a.column == b.column }
+
+/// Where a byte of a text is.
+pub fn place_of(text: [u8], byte: u32) -> Length {
+    let at = Length {}
+    while at.bytes < byte && at.bytes < text.len() {
+        let is_line_end = text[at.bytes] == '\n'
+        at.bytes += 1
+        at.row += if is_line_end { 1 } else { 0 }
+        at.column = if is_line_end { 0 } else { at.column + 1 }
+    }
+    at
+}
+
+/// Part of a text.
+@derive(Copy, Eq, Show)
+pub struct Range {
+    pub start: Length
+    pub end: Length
+}
+
+/// All of any text.
+const EVERYTHING: Range = Range { start: Length {}, end: Length { bytes: MAX, row: MAX, column: MAX } }

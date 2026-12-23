@@ -1,0 +1,474 @@
+namespace ts.gen
+
+/// Split groups of states until no two states of a group `differ`, given the states' groups.
+/// Tells whether any group was split.
+///
+/// States with the same `signature` must be alike to `differ`. It is a good 64-bit hash of all
+/// that `differ` looks at, so that most states need not be compared with each other.
+pub fn split_groups(mut groups: Vec<Vec<u32>>, mut group_of: Vec<u32>, first: u64, signature: (u32, Vec<u32>) -> u64, differ: (u32, u32, Vec<u32>) -> bool) -> bool {
+    let changed = false
+    let is_split: Vec<bool> = Vec.filled(group_of.len(), false)
+    let k = first
+    while k < groups.len() {
+        let n = groups[k].len()
+        if n < 2 {
+            k += 1
+            continue
+        }
+        let kinds = Memo.new()
+        let kind_of: Vec<u32> = Vec.with_capacity(n)
+        let most: u32 = 0
+        for s in groups[k] {
+            let kind = kinds.number(signature(s, group_of))
+            if kind > most { most = kind }
+            kind_of.push(kind)
+        }
+        if most == 0 {
+            k += 1
+            continue
+        }
+        let out: Vec<u32> = []
+        let was_left: Vec<bool> = Vec.filled(most.to_u64() + 1, false)
+        for i in 0..n {
+            let left = groups[k][i]
+            if is_split[left] || was_left[kind_of[i]] { continue }
+            was_left[kind_of[i]] = true
+            // For each kind: 1 if it goes with the left state, 2 if not.
+            let known: Vec<u8> = Vec.filled(most.to_u64() + 1, 0)
+            known[kind_of[i]] = 1
+            for j in i + 1..n {
+                let right = groups[k][j]
+                if is_split[right] { continue }
+                let kind = kind_of[j]
+                if known[kind] == 0 { known[kind] = if differ(left, right, group_of) { 2u8 } else { 1u8 } }
+                if known[kind] == 2 {
+                    out.push(right)
+                    is_split[right] = true
+                }
+            }
+        }
+        if out.len() > 0 {
+            changed = true
+            let kept: Vec<u32> = []
+            for s in groups[k] {
+                if !is_split[s] { kept.push(s) }
+            }
+            groups[k] = move kept
+            for s in out {
+                group_of[s] = groups.len().to_u32()
+                is_split[s] = false
+            }
+            groups.push(move out)
+        }
+        k += 1
+    }
+    changed
+}
+
+/// Add to a hash for `split_groups`.
+@overflow(wrap)
+pub fn stir(h: u64, x: u64) -> u64 {
+    let y = (h ^ x) * 0x9E37_79B9_7F4A_7C15
+    (y ^ (y >> 32u32)) * 0xD6E8_FEB8_6659_FD93
+}
+
+pub fn minimize_parse_table(mut t: ParseTable, g: Grammar, f: TokenFacts, keywords: Vec<u64>) {
+    merge_states(mut t, g, f, keywords)
+    skip_unit_reductions(mut t, g)
+    drop_unused_states(mut t)
+    order_by_size(mut t)
+}
+
+// ---- Merging states ------------------------------------------------------------------------------
+
+/// The table's entries, by state and in the order of columns.
+struct Merger {
+    /// The entries of state `i` are at `entry_at[i]..entry_at[i + 1]`.
+    entry_at: Vec<u32>
+    columns: Vec<u32>
+    lists: Vec<u32>
+    /// The state's columns, as a row of a set.
+    rows: Vec<u64>
+    /// Where its shifts go: column and target state. Likewise for its non-terminals.
+    shift_at: Vec<u32>
+    shifts: Vec<Goto>
+    goto_at: Vec<u32>
+    gotos: Vec<Goto>
+    /// By action list: a hash of all but where it shifts to, and that state or `NONE32`.
+    list_hashes: Vec<u64>
+    list_shifts: Vec<u32>
+    /// Terminals that are external tokens too.
+    both_kinds: Vec<u64>
+    has_reserved: bool
+}
+
+priv fn merge_states(mut t: ParseTable, g: Grammar, f: TokenFacts, keywords: Vec<u64>) {
+    let n = t.states.len()
+    let m = Merger { entry_at: [0], columns: [], lists: [], rows: [], shift_at: [0], shifts: [], goto_at: [0], gotos: [], list_hashes: [], list_shifts: [], both_kinds: t.sets.blank(), has_reserved: false }
+    for r in g.reserved {
+        if r.symbols.len() > 0 { m.has_reserved = true }
+    }
+    for e in g.externals {
+        if e.internal != SYM_NONE { set_bit(mut m.both_kinds, sym_index(e.internal)) }
+    }
+    for ids in t.actions.lists {
+        let h: u64 = 1
+        let to = NONE32
+        for id in ids {
+            let a = t.actions.actions[id]
+            if a.kind == .Shift {
+                to = a.to
+                h = stir(h, if a.is_repetition { 0xFFFF_FFFF_FFFFu64 } else { 0xFFFF_FFFF_FFFEu64 })
+            } else {
+                h = stir(h, id.to_u64())
+            }
+        }
+        m.list_hashes.push(h)
+        m.list_shifts.push(to)
+    }
+    let group_of: Vec<u32> = []
+    let groups: Vec<Vec<u32>> = []
+    for i in 0..n {
+        let core = t.states[i].core
+        while groups.len() <= core { groups.push([]) }
+        groups[core].push(i.to_u32())
+        group_of.push(core)
+
+        let row = t.sets.blank()
+        let list: Vec<u64> = []
+        for e in t.states[i].entries {
+            let c = t.sets.column(e.sym)
+            set_bit(mut row, c)
+            list.push((c.to_u64() << 32u32) | (e.list & ~REUSABLE).to_u64())
+        }
+        m.rows.append_copy(row)
+        list.sort_u64()
+        for x in list {
+            let column = (x >> 32u32).to_u32()
+            let id = (x & 0xFFFF_FFFF).to_u32()
+            m.columns.push(column)
+            m.lists.push(id)
+            let actions = t.actions.lists[id].len()
+            if actions == 0 { continue }
+            let last = t.actions.actions[t.actions.lists[id][actions - 1]]
+            if last.kind == .Shift { m.shifts.push(Goto { sym: column, state: last.to }) }
+        }
+        m.entry_at.push(m.columns.len().to_u32())
+        m.shift_at.push(m.shifts.len().to_u32())
+        list.clear()
+        for x in t.states[i].gotos { list.push((x.sym.to_u64() << 32u32) | x.state.to_u64()) }
+        list.sort_u64()
+        for x in list { m.gotos.push(Goto { sym: (x >> 32u32).to_u32(), state: (x & 0xFFFF_FFFF).to_u32() }) }
+        m.goto_at.push(m.gotos.len().to_u32())
+    }
+
+    let _ = split_groups(mut groups, mut group_of, 0, { x, ids => entries_signature(m, t, x, ids) }, { x, y, ids => states_conflict(m, t, g, f, keywords, x, y, ids) })
+    while split_groups(mut groups, mut group_of, 0,
+        { x, ids => targets_signature(m.goto_at, m.gotos, x, ids, targets_signature(m.shift_at, m.shifts, x, ids, 1)) },
+        { x, y, ids => targets_differ(m.shift_at, m.shifts, x, y, ids) || targets_differ(m.goto_at, m.gotos, x, y, ids) }) {}
+
+    let old = std.mem.replace(mut t.states, [])
+    let states: Vec<ParseState> = []
+    let entry_of: Vec<u32> = Vec.filled(t.sets.columns().to_u64(), NONE32)
+    for group in groups {
+        let state = std.mem.replace(mut old[group[0]], ParseState {})
+        if group.len() > 1 {
+            for i in 0..state.entries.len() { entry_of[t.sets.column(state.entries[i].sym)] = i.to_u32() }
+            for k in 1..group.len() {
+                let other = std.mem.replace(mut old[group[k]], ParseState {})
+                state.eof_gated = state.eof_gated || other.eof_gated
+                for e in other.entries {
+                    let c = t.sets.column(e.sym)
+                    if entry_of[c] == NONE32 {
+                        entry_of[c] = state.entries.len().to_u32()
+                        state.entries.push(e)
+                    } else {
+                        state.entries[entry_of[c]].list = e.list
+                    }
+                }
+                for x in other.gotos {
+                    let known = false
+                    for i in 0..state.gotos.len() {
+                        if state.gotos[i].sym == x.sym {
+                            state.gotos[i].state = x.state
+                            known = true
+                        }
+                    }
+                    if !known { state.gotos.push(x) }
+                }
+                if state.reserved == 0 && other.reserved == 0 { continue }
+                let row = t.sets.row(t.sets.union(state.reserved, other.reserved))
+                for e in state.entries {
+                    let c = t.sets.column(e.sym)
+                    row[c >> 6u32] &= ~(1u64 << (c & 63))
+                }
+                state.reserved = t.sets.intern(row)
+            }
+            for e in state.entries { entry_of[t.sets.column(e.sym)] = NONE32 }
+        }
+        for i in 0..state.gotos.len() {
+            if state.gotos[i].state != GOTO_EXTRA { state.gotos[i].state = group_of[state.gotos[i].state] }
+        }
+        states.push(move state)
+    }
+    t.states = move states
+    t.move_shifts(group_of)
+}
+
+priv fn entries_signature(m: Merger, t: ParseTable, x: u32, group_of: Vec<u32>) -> u64 {
+    let h = stir(2, t.states[x].reserved.to_u64())
+    for i in m.entry_at[x]..m.entry_at[x + 1] {
+        let list = m.lists[i]
+        let to = m.list_shifts[list]
+        let group = if to == NONE32 { NONE32 } else { group_of[to] }
+        h = stir(stir(h, (m.columns[i].to_u64() << 32u32) | group.to_u64()), m.list_hashes[list])
+    }
+    h
+}
+
+priv fn targets_signature(starts: Vec<u32>, list: Vec<Goto>, x: u32, group_of: Vec<u32>, start: u64) -> u64 {
+    let h = stir(start, 3)
+    for i in starts[x]..starts[x + 1] {
+        let a = list[i]
+        h = stir(h, (a.sym.to_u64() << 32u32) | (if a.state == GOTO_EXTRA { GOTO_EXTRA } else { group_of[a.state] }).to_u64())
+    }
+    h
+}
+
+priv fn states_conflict(m: Merger, t: ParseTable, g: Grammar, f: TokenFacts, keywords: Vec<u64>, x: u32, y: u32, group_of: Vec<u32>) -> bool {
+    if m.has_reserved && g.word != SYM_NONE && t.states[x].reserved != t.states[y].reserved {
+        if adds_reserved(m, t, g, x, y) || adds_reserved(m, t, g, y, x) { return true }
+    }
+    let i = m.entry_at[x]
+    let j = m.entry_at[y]
+    let i_end = m.entry_at[x + 1]
+    let j_end = m.entry_at[y + 1]
+    while i < i_end || j < j_end {
+        if i < i_end && j < j_end && m.columns[i] == m.columns[j] {
+            if m.lists[i] != m.lists[j] && lists_conflict(t.actions, m.lists[i], m.lists[j], group_of) { return true }
+            i += 1
+            j += 1
+        } else if j >= j_end || (i < i_end && m.columns[i] < m.columns[j]) {
+            if token_conflicts(m, t, g, f, keywords, y, m.columns[i]) { return true }
+            i += 1
+        } else {
+            if token_conflicts(m, t, g, f, keywords, x, m.columns[j]) { return true }
+            j += 1
+        }
+    }
+    false
+}
+
+/// Whether `x`, which accepts words, would get to reserve a word it does not know from `y`.
+priv fn adds_reserved(m: Merger, t: ParseTable, g: Grammar, x: u32, y: u32) -> bool {
+    let w = t.sets.width
+    let at = x.to_u64() * w
+    let word = t.sets.column(g.word)
+    if (m.rows[at + (word >> 6u32).to_u64()] >> (word & 63)) & 1 == 0 { return false }
+    for k in 0..w {
+        let more = t.sets.words[t.states[y].reserved.to_u64() * w + k]
+        let mine = t.sets.words[t.states[x].reserved.to_u64() * w + k]
+        if more & ~mine & ~m.rows[at + k] & ~m.rows[y.to_u64() * w + k] != 0 { return true }
+    }
+    false
+}
+
+/// Whether two action lists do different things. Shifts to the same group do the same.
+priv fn lists_conflict(p: ActionPool, x: u32, y: u32, group_of: Vec<u32>) -> bool {
+    let n = p.lists[x].len()
+    if p.lists[y].len() != n { return true }
+    for i in 0..n {
+        let a = p.actions[p.lists[x][i]]
+        let b = p.actions[p.lists[y][i]]
+        if a.kind == .Shift && b.kind == .Shift {
+            if group_of[a.to] != group_of[b.to] || a.is_repetition != b.is_repetition { return true }
+        } else if a != b {
+            return true
+        }
+    }
+    false
+}
+
+/// Whether a state could go wrong if it also accepted a token.
+priv fn token_conflicts(m: Merger, t: ParseTable, g: Grammar, f: TokenFacts, keywords: Vec<u64>, state: u32, column: u32) -> bool {
+    let is_end = column == t.sets.columns() - 2
+    if column >= t.sets.terminals && !is_end { return true }
+    if t.sets.has(t.states[state].reserved, column) { return false }
+    if !is_end && test_bit(m.both_kinds, column) { return true }
+    let is_keyword = !is_end && g.word != SYM_NONE && test_bit(keywords, column)
+    let is_word = g.word != SYM_NONE && t.sets.column(g.word) == column
+    if t.sets.terminals == 0 { return false }
+    // Upstream treats the end of input like the first token here.
+    let row = if is_end { 0u64 } else { column.to_u64() } * f.width
+    let at = state.to_u64() * f.width
+    for w in 0..f.width {
+        let hits = m.rows[at + w] & f.conflicts[row + w]
+        if is_keyword && is_terminal(g.word) && (sym_index(g.word) >> 6u32).to_u64() == w { hits &= ~(1u64 << (sym_index(g.word) & 63)) }
+        if is_word { hits &= ~keywords[w] }
+        if hits != 0 { return true }
+    }
+    false
+}
+
+/// Whether two states go to different groups with some symbol that both have.
+priv fn targets_differ(starts: Vec<u32>, list: Vec<Goto>, x: u32, y: u32, group_of: Vec<u32>) -> bool {
+    let i = starts[x]
+    let j = starts[y]
+    let i_end = starts[x + 1]
+    let j_end = starts[y + 1]
+    while i < i_end && j < j_end {
+        let a = list[i]
+        let b = list[j]
+        if a.sym < b.sym {
+            i += 1
+        } else if b.sym < a.sym {
+            j += 1
+        } else {
+            if a.state != b.state {
+                if a.state == GOTO_EXTRA || b.state == GOTO_EXTRA || group_of[a.state] != group_of[b.state] { return true }
+            }
+            i += 1
+            j += 1
+        }
+    }
+    false
+}
+
+// ---- Skipping states --------------------------------------------------------------------------------
+
+/// Leave out states that only wrap one node in an invisible one.
+priv fn skip_unit_reductions(mut t: ParseTable, g: Grammar) {
+    let keep: Vec<bool> = Vec.filled(g.variables.len(), false)
+    for i in 0..g.variables.len() {
+        let v = g.variables[i]
+        let s = sym_non_terminal(i)
+        if v.kind == .Named || g.default_aliases.contains(s) || has(g.supertypes, s) || has(g.extras, s) { keep[i] = true }
+        for p in v.first..v.last {
+            for k in g.prods[p].start..g.prods[p].start + g.prods[p].len {
+                let step = g.steps[k]
+                if step.alias != 0 && is_non_terminal(step.sym) { keep[sym_index(step.sym)] = true }
+            }
+        }
+    }
+    let unit: Vec<u32> = []
+    let any = false
+    for s in t.states {
+        let symbol = NONE32
+        let only = !s.eof_gated
+        for e in s.entries {
+            if !only { break }
+            for id in t.actions.lists[e.list & ~REUSABLE] {
+                let a = t.actions.actions[id]
+                if a.kind == .ShiftExtra { continue }
+                if a.kind == .Reduce && a.count == 1 && a.info == 0 && !keep[sym_index(a.to)] && (symbol == NONE32 || symbol == a.to) {
+                    symbol = a.to
+                } else {
+                    only = false
+                    break
+                }
+            }
+        }
+        unit.push(if only { symbol } else { NONE32 })
+        if only && symbol != NONE32 { any = true }
+    }
+    if !any { return }
+
+    for i in 0..t.states.len() {
+        let state = std.mem.replace(mut t.states[i], ParseState {})
+        let done = false
+        while !done {
+            done = true
+            let before = state.gotos.clone()
+            for k in 0..before.len() {
+                let to = before[k].state
+                if to == GOTO_EXTRA || unit[to] == NONE32 { continue }
+                let next = target(before, unit[to])
+                if next != to && next != GOTO_EXTRA {
+                    state.gotos[k].state = next
+                    done = false
+                }
+            }
+            for k in 0..state.entries.len() {
+                let list = state.entries[k].list
+                let changed = false
+                let actions = t.actions.lists[list & ~REUSABLE].clone()
+                for n in 0..actions.len() {
+                    let a = t.actions.actions[actions[n]]
+                    if a.kind != .Shift || unit[a.to] == NONE32 { continue }
+                    let next = target(state.gotos, unit[a.to])
+                    if next == a.to || next == GOTO_EXTRA { continue }
+                    a.to = next
+                    actions[n] = t.actions.action(a)
+                    changed = true
+                }
+                if changed {
+                    state.entries[k].list = t.actions.intern(actions) | (list & REUSABLE)
+                    done = false
+                }
+            }
+        }
+        t.states[i] = move state
+    }
+}
+
+priv fn target(gotos: Vec<Goto>, sym: u32) -> u32 {
+    for x in gotos {
+        if x.sym == sym { return x.state }
+    }
+    GOTO_EXTRA
+}
+
+priv fn drop_unused_states(mut t: ParseTable) {
+    let used: Vec<bool> = Vec.filled(t.states.len(), false)
+    used[0] = true
+    used[1] = true
+    for s in t.states {
+        for x in s.gotos {
+            if x.state != GOTO_EXTRA { used[x.state] = true }
+        }
+        for e in s.entries {
+            for id in t.actions.lists[e.list & ~REUSABLE] {
+                let a = t.actions.actions[id]
+                if a.kind == .Shift { used[a.to] = true }
+            }
+        }
+    }
+    let new_ids: Vec<u32> = []
+    let order: Vec<u32> = []
+    for i in 0..used.len() {
+        new_ids.push(order.len().to_u32())
+        if used[i] { order.push(i.to_u32()) }
+    }
+    arrange_states(mut t, order, new_ids)
+}
+
+/// Larger states first, except for the first two.
+priv fn order_by_size(mut t: ParseTable) {
+    let list: Vec<u64> = []
+    for i in 0..t.states.len() {
+        let size = t.states[i].entries.len() + t.states[i].gotos.len()
+        list.push((if i <= 1 { i } else { 0x1000_0000 - size } << 32u32) | i)
+    }
+    sort_like_rust(mut list)
+    let order: Vec<u32> = []
+    let new_ids: Vec<u32> = Vec.filled(list.len(), 0)
+    for i in 0..list.len() {
+        let old = (list[i] & 0xFFFF_FFFF).to_u32()
+        order.push(old)
+        new_ids[old] = i.to_u32()
+    }
+    arrange_states(mut t, order, new_ids)
+}
+
+/// Keep the states in `order`, and change what refers to them to their `new_ids`.
+priv fn arrange_states(mut t: ParseTable, order: Vec<u32>, new_ids: Vec<u32>) {
+    let old = std.mem.replace(mut t.states, [])
+    for i in order {
+        let state = std.mem.replace(mut old[i], ParseState {})
+        for k in 0..state.gotos.len() {
+            if state.gotos[k].state != GOTO_EXTRA { state.gotos[k].state = new_ids[state.gotos[k].state] }
+        }
+        t.states.push(move state)
+    }
+    t.move_shifts(new_ids)
+}

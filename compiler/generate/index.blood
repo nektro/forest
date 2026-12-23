@@ -1,0 +1,131 @@
+namespace ts.gen
+
+pub const NONE32: u32 = 0xFFFF_FFFF
+
+/// Hash index over records kept elsewhere, by record number. To look one up, walk from
+/// `first(hash)` along `next` until `at` gives `NONE32`, comparing the records on the way.
+pub struct HashIndex {
+    /// Record number plus one, or 0 for a free slot.
+    slots: Vec<u32>
+    pub hashes: Vec<u64>
+}
+
+pub fn HashIndex.new() -> HashIndex { HashIndex { slots: Vec.filled(64, 0), hashes: [] } }
+
+pub fn HashIndex.first(x: HashIndex, h: u64) -> u64 { (h ^ (h >> 29u32)) & (x.slots.len() - 1) }
+
+pub fn HashIndex.next(x: HashIndex, slot: u64) -> u64 { (slot + 1) & (x.slots.len() - 1) }
+
+pub fn HashIndex.at(x: HashIndex, slot: u64) -> u32 {
+    let e = x.slots[slot]
+    if e == 0 { NONE32 } else { e - 1 }
+}
+
+/// Add the next record, at the free slot the lookup ended on. Returns its number.
+pub fn HashIndex.add(mut x: HashIndex, slot: u64, h: u64) -> u32 {
+    x.hashes.push(h)
+    x.slots[slot] = x.hashes.len().to_u32()
+    if x.hashes.len() * 2 > x.slots.len() {
+        let n = x.slots.len() * 2
+        x.slots = Vec.filled(n, 0)
+        for i in 0..x.hashes.len() {
+            let s = x.first(x.hashes[i])
+            while x.slots[s] != 0 { s = x.next(s) }
+            x.slots[s] = (i + 1).to_u32()
+        }
+    }
+    (x.hashes.len() - 1).to_u32()
+}
+
+/// A map from `u64` to `u32`, for remembering results.
+pub struct Memo {
+    keys: Vec<u64>
+    values: Vec<u32>
+    count: u64 = 0
+}
+
+pub fn Memo.new() -> Memo { Memo { keys: Vec.filled(64, 0), values: Vec.filled(64, NONE32) } }
+
+@overflow(wrap)
+priv fn memo_slot(k: u64, n: u64) -> u64 {
+    let h = k * 0x9E37_79B9_7F4A_7C15
+    (h ^ (h >> 32u32)) & (n - 1)
+}
+
+/// The value of a key, or `NONE32`.
+pub fn Memo.get(m: Memo, k: u64) -> u32 {
+    let s = memo_slot(k, m.keys.len())
+    while m.values[s] != NONE32 {
+        if m.keys[s] == k { return m.values[s] }
+        s = (s + 1) & (m.keys.len() - 1)
+    }
+    NONE32
+}
+
+/// Set the value of a key that has none.
+pub fn Memo.put(mut m: Memo, k: u64, value: u32) {
+    if (m.count + 1) * 2 > m.keys.len() {
+        let n = m.keys.len() * 2
+        let keys = std.mem.replace(mut m.keys, Vec.filled(n, 0))
+        let values = std.mem.replace(mut m.values, Vec.filled(n, NONE32))
+        for i in 0..keys.len() {
+            if values[i] != NONE32 { memo_place(mut m, keys[i], values[i]) }
+        }
+    }
+    memo_place(mut m, k, value)
+    m.count += 1
+}
+
+priv fn memo_place(mut m: Memo, k: u64, value: u32) {
+    let s = memo_slot(k, m.keys.len())
+    while m.values[s] != NONE32 { s = (s + 1) & (m.keys.len() - 1) }
+    m.keys[s] = k
+    m.values[s] = value
+}
+
+/// The value of a key; the count of keys so far, if it is new.
+pub fn Memo.number(mut m: Memo, k: u64) -> u32 {
+    let old = m.get(k)
+    if old != NONE32 { return old }
+    let n = m.count.to_u32()
+    m.put(k, n)
+    n
+}
+
+/// Interned sorted lists of `u32`. List 0 is empty.
+pub struct ListPool {
+    pub lists: Vec<Vec<u32>>
+    added: Memo
+    index: HashIndex
+}
+
+pub fn ListPool.new() -> ListPool {
+    let p = ListPool { lists: [], added: Memo.new(), index: HashIndex.new() }
+    let _ = p.intern([])
+    p
+}
+
+pub fn ListPool.intern(mut p: ListPool, list: Vec<u32>) -> u32 {
+    let h: u64 = 17
+    for x in list { h = mix(h, x.to_u64()) }
+    let slot = p.index.first(h)
+    while p.index.at(slot) != NONE32 {
+        let id = p.index.at(slot)
+        if p.lists[id] == list { return id }
+        slot = p.index.next(slot)
+    }
+    p.lists.push(list.clone())
+    p.index.add(slot, h)
+}
+
+/// The list with `x` in it as well.
+pub fn ListPool.with(mut p: ListPool, id: u32, x: u32) -> u32 {
+    let key = (id.to_u64() << 32u32) | x.to_u64()
+    let known = p.added.get(key)
+    if known != NONE32 { return known }
+    let list = p.lists[id].clone()
+    insert_sorted(mut list, x)
+    let made = p.intern(list)
+    p.added.put(key, made)
+    made
+}

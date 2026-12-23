@@ -1,0 +1,256 @@
+namespace ts.rt
+
+@derive(Copy)
+struct Spot {
+    node: Node
+    index: u32 = 0
+    structural: u32 = 0
+    descendant: u32 = 0
+}
+
+/// Walks through a tree. It is faster than going from node to node, which has to start at the
+/// root for each step.
+pub struct Cursor {
+    /// From the node it started at to where it is, also the hidden ones.
+    stack: Vec<Spot>
+}
+
+@derive(Copy, Eq)
+enum Move { None, Hidden, Visible }
+
+/// Walk through a node. The cursor does not leave it.
+pub fn Cursor.new(n: Node) -> Cursor { Cursor { stack: [Spot { node: n }] } }
+
+/// The node the cursor is at.
+pub fn Cursor.node(c: Cursor) -> Node { c.stack[c.stack.len() - 1].node }
+
+priv fn Cursor.is_visible(c: Cursor, t: Tree, i: u64) -> bool { i == 0 || c.stack[i].node.alias != 0 || t.sub(c.stack[i].node).is(VISIBLE) }
+
+/// Go to the next of some siblings that can be seen or has children that can.
+priv fn Cursor.enter(mut c: Cursor, t: Tree, l: Language, siblings: Children, descendant: u32) -> Move {
+    let left = siblings
+    let before = descendant
+    while !left.is_done() {
+        let index = left.index
+        let structural = left.structural
+        let node = left.next(t, l)
+        let s = t.sub(node)
+        let visible = node.alias != 0 || s.is(VISIBLE)
+        if visible || t.child_count(node) > 0 {
+            c.stack.push(Spot { node, index, structural, descendant: before })
+            return if visible { .Visible } else { .Hidden }
+        }
+    }
+    .None
+}
+
+priv fn Cursor.first_descendant(c: Cursor, t: Tree) -> u32 {
+    let i = c.stack.len() - 1
+    c.stack[i].descendant + (if c.is_visible(t, i) { 1u32 } else { 0u32 })
+}
+
+fn Cursor.step_in(mut c: Cursor, t: Tree, l: Language) -> Move {
+    let n = c.node()
+    let descendant = c.first_descendant(t)
+    c.enter(t, l, t.children(n), descendant)
+}
+
+fn Cursor.step_on(mut c: Cursor, t: Tree, l: Language) -> Move {
+    let i = c.stack.len() - 1
+    while i > 0 {
+        // A visible node's siblings are not those of what is in it.
+        if i + 1 < c.stack.len() && c.is_visible(t, i) { return .None }
+        let e = c.stack[i]
+        let s = t.sub(e.node)
+        let rest = t.children(c.stack[i - 1].node)
+        rest.index = e.index + 1
+        rest.structural = e.structural + (if s.is(EXTRA) { 0u32 } else { 1u32 })
+        rest.at = t.end(e.node)
+        let after = e.descendant + (if c.is_visible(t, i) { 1u32 } else { 0u32 }) + t.child_descendants(e.node)
+        let siblings = Cursor { stack: [] }
+        let moved = siblings.enter(t, l, rest, after)
+        if moved != .None {
+            c.stack.truncate(i)
+            c.stack.push(siblings.stack[0])
+            return moved
+        }
+        i -= 1
+    }
+    .None
+}
+
+fn Tree.child_descendants(t: Tree, n: Node) -> u32 { if t.sub(n).count == 0 { 0 } else { t.sub(n).visible_descendants } }
+
+/// Go to the first child, if there is one.
+pub fn Cursor.first_child(mut c: Cursor, t: Tree, l: Language) -> bool {
+    while true {
+        let moved = c.step_in(t, l)
+        if moved == .Visible { return true }
+        if moved == .None { return false }
+    }
+    false
+}
+
+/// Go to the next sibling, if there is one.
+pub fn Cursor.next_sibling(mut c: Cursor, t: Tree, l: Language) -> bool {
+    let moved = c.step_on(t, l)
+    if moved == .Hidden { let _ = c.first_child(t, l) }
+    moved != .None
+}
+
+/// The last of a node's children before the `end`th that can be seen or has children that can.
+priv fn Cursor.enter_last(mut c: Cursor, t: Tree, l: Language, end: u32) -> Move {
+    let siblings = t.children(c.node())
+    let descendant = c.first_descendant(t)
+    let last: Option<Spot> = .None
+    let moved: Move = .None
+    while !siblings.is_done() && siblings.index < end {
+        let spot = Spot { index: siblings.index, structural: siblings.structural, descendant, node: siblings.next(t, l) }
+        let visible = spot.node.alias != 0 || t.sub(spot.node).is(VISIBLE)
+        if visible || t.child_count(spot.node) > 0 {
+            last = .Some(spot)
+            moved = if visible { .Visible } else { .Hidden }
+        }
+        descendant += t.child_descendants(spot.node) + (if visible { 1u32 } else { 0u32 })
+    }
+    if last is .Some(spot) { c.stack.push(spot) }
+    moved
+}
+
+/// Go to the last child, if there is one.
+pub fn Cursor.last_child(mut c: Cursor, t: Tree, l: Language) -> bool {
+    while true {
+        let moved = c.enter_last(t, l, NONE)
+        if moved == .Visible { return true }
+        if moved == .None { return false }
+    }
+    false
+}
+
+/// Go to the sibling before, if there is one.
+pub fn Cursor.previous_sibling(mut c: Cursor, t: Tree, l: Language) -> bool {
+    let i = c.stack.len() - 1
+    while i > 0 {
+        if i + 1 < c.stack.len() && c.is_visible(t, i) { return false }
+        let up = Cursor { stack: c.stack[0..i].to_vec() }
+        let moved = up.enter_last(t, l, c.stack[i].index)
+        if moved != .None {
+            c.stack = std.mem.replace(mut up.stack, [])
+            return moved == .Visible || c.last_child(t, l)
+        }
+        i -= 1
+    }
+    false
+}
+
+/// Go to the parent. It cannot go further up than where it started.
+pub fn Cursor.parent(mut c: Cursor, t: Tree) -> bool {
+    let i = c.stack.len() - 1
+    while i > 0 {
+        i -= 1
+        if c.is_visible(t, i) {
+            c.stack.truncate(i + 1)
+            return true
+        }
+    }
+    false
+}
+
+/// The parent, the way queries see it. If the parent is an extra, upstream calls it what the child
+/// after it is called, so that patterns can match in some errors. Matches depend on it, so it is the
+/// same here.
+fn Cursor.parent_for_query(c: Cursor, t: Tree, l: Language) -> Option<Node> {
+    let i = c.stack.len() - 1
+    while i > 0 {
+        i -= 1
+        let n = c.stack[i].node
+        if i > 0 && t.is_extra(n) { n.alias = l.alias(t.sub(c.stack[i - 1].node).production, c.stack[i].structural) }
+        if i == 0 || n.alias != 0 || t.sub(n).is(VISIBLE) { return .Some(n) }
+    }
+    .None
+}
+
+/// How far down it is from where it started.
+pub fn Cursor.depth(c: Cursor, t: Tree) -> u32 {
+    let depth: u32 = 0
+    for i in 1..c.stack.len() {
+        if c.is_visible(t, i) { depth += 1 }
+    }
+    depth
+}
+
+/// How many nodes a walk meets before this one.
+pub fn Cursor.descendant_index(c: Cursor) -> u32 { c.stack[c.stack.len() - 1].descendant }
+
+/// The field that the node is in, or 0.
+pub fn Cursor.field(c: Cursor, t: Tree, l: Language) -> u32 {
+    let i = c.stack.len() - 1
+    while i > 0 {
+        // Fields of hidden nodes are for their children.
+        if i + 1 < c.stack.len() && c.is_visible(t, i) { break }
+        if t.is_extra(c.stack[i].node) { break }
+        let f = l.field_of(t.sub(c.stack[i - 1].node).production, c.stack[i].structural)
+        if f != 0 { return f }
+        i -= 1
+    }
+    0
+}
+
+/// What queries have to know about where a cursor is.
+struct Situation {
+    field: u32 = 0
+    has_later: bool = false
+    has_later_named: bool = false
+    /// Later siblings can be in the same field.
+    field_goes_on: bool = false
+    supertypes: Vec<u32> = []
+}
+
+fn Cursor.status(c: Cursor, t: Tree, l: Language, mut out: Situation) {
+    out.field = 0
+    out.has_later = false
+    out.has_later_named = false
+    out.field_goes_on = false
+    out.supertypes.clear()
+    let i = c.stack.len() - 1
+    while i > 0 {
+        let e = c.stack[i]
+        let s = t.sub(e.node)
+        let info = l.info(if e.node.alias != 0 { e.node.alias } else { s.sym })
+        if i + 1 < c.stack.len() && info.visible { break }
+        if info.supertype && out.supertypes.len() < 8 { out.supertypes.push(if e.node.alias != 0 { e.node.alias } else { s.sym }) }
+        let parent = t.sub(c.stack[i - 1].node)
+
+        if !out.has_later_named {
+            let structural = e.structural + (if s.is(EXTRA) { 0u32 } else { 1u32 })
+            for k in e.index + 1..parent.count {
+                let sibling = t.forest.nodes[t.forest.kids[parent.first + k]]
+                let alias = if sibling.is(EXTRA) { 0 } else { l.alias(parent.production, structural) }
+                let looks = l.info(if alias != 0 { alias } else { sibling.sym })
+                if looks.visible {
+                    out.has_later = true
+                    if looks.named {
+                        out.has_later_named = true
+                        break
+                    }
+                } else if sibling.count > 0 && sibling.visible_kids > 0 {
+                    out.has_later = true
+                    if sibling.named_kids > 0 {
+                        out.has_later_named = true
+                        break
+                    }
+                }
+                if !sibling.is(EXTRA) { structural += 1 }
+            }
+        }
+        if !s.is(EXTRA) {
+            if out.field == 0 { out.field = l.field_of(parent.production, e.structural) }
+            if out.field != 0 {
+                for f in l.field_maps[parent.production] {
+                    if f.field == out.field && f.child > e.structural { out.field_goes_on = true }
+                }
+            }
+        }
+        i -= 1
+    }
+}

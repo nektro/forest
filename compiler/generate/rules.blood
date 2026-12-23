@@ -1,0 +1,382 @@
+namespace ts.gen
+
+/// The one failure of the generator: a message for the grammar's author.
+pub struct GenError {
+    pub message: str
+}
+
+// ---- Interned strings -------------------------------------------------------
+
+/// Interned strings. Ids start at 1, so 0 can mean "none" in packed records.
+/// Ids are handed out in first-seen order and some passes iterate by id, so the order in
+/// which strings are interned is part of the output's determinism.
+pub struct StrPool {
+    pub names: Vec<str>
+    ids: Map<str, u32>
+}
+
+pub const STR_EMPTY: u32 = 1
+pub const STR_END: u32 = 2
+
+pub fn StrPool.new() -> StrPool {
+    let p = StrPool { names: [""], ids: Map.new() }
+    let _ = p.intern("")
+    let _ = p.intern("end")
+    p
+}
+
+pub fn StrPool.intern(mut p: StrPool, s: str) -> u32 {
+    if p.ids.lookup_str(s) is .Some(id) { return id }
+    let id = p.names.len().to_u32()
+    p.names.push(s.clone())
+    p.ids.insert(s.clone(), id)
+    id
+}
+
+pub fn StrPool.get(p: StrPool, id: u32) -> view str { p.names[id] }
+
+// ---- Symbols ----------------------------------------------------------------
+
+// A symbol is a `u32`: its kind in the top three bits and its index below. Comparing two
+// symbols as integers therefore orders them by kind, then by index.
+
+pub const KIND_EXTERNAL: u32 = 0
+pub const KIND_END: u32 = 1
+/// The lookahead that ends a non-terminal extra.
+pub const KIND_END_EXTRA: u32 = 2
+pub const KIND_TERMINAL: u32 = 3
+pub const KIND_NON_TERMINAL: u32 = 4
+
+pub const SYM_NONE: u32 = 0xFFFF_FFFF
+pub const SYM_END: u32 = 0x2000_0000
+pub const SYM_END_EXTRA: u32 = 0x4000_0000
+const SYM_TERMINAL: u32 = 0x6000_0000
+const SYM_NON_TERMINAL: u32 = 0x8000_0000
+
+pub fn sym_kind(s: u32) -> u32 { s >> 29u32 }
+
+pub fn sym_index(s: u32) -> u32 { s & 0x1FFF_FFFF }
+
+pub fn sym_external(i: u64) -> u32 { i.to_u32() }
+
+pub fn sym_terminal(i: u64) -> u32 { SYM_TERMINAL | i.to_u32() }
+
+pub fn sym_non_terminal(i: u64) -> u32 { SYM_NON_TERMINAL | i.to_u32() }
+
+pub fn is_external(s: u32) -> bool { s < SYM_END }
+
+pub fn is_terminal(s: u32) -> bool { (s >> 29u32) == KIND_TERMINAL }
+
+pub fn is_non_terminal(s: u32) -> bool { (s >> 29u32) == KIND_NON_TERMINAL }
+
+// ---- Variable kinds ----------------------------------------------------------
+
+@derive(Copy, Eq, Ord, Hash)
+pub enum VarKind {
+    Hidden
+    Auxiliary
+    Anonymous
+    Named
+}
+
+pub fn VarKind.is_visible(k: VarKind) -> bool { k == .Named || k == .Anonymous }
+
+pub fn kind_for_name(name: str) -> VarKind {
+    if name.starts_with("_") { .Hidden } else { .Named }
+}
+
+// ---- Aliases ------------------------------------------------------------------
+
+// An alias is a `u32`: `string id << 1 | is_named`, with 0 for "no alias". Integer order is
+// (value, namedness) order.
+
+pub fn alias_new(value: u32, named: bool) -> u32 { (value << 1u32) | (if named { 1u32 } else { 0u32 }) }
+
+pub fn alias_value(a: u32) -> u32 { a >> 1u32 }
+
+pub fn alias_named(a: u32) -> bool { a & 1 == 1 }
+
+pub fn alias_kind(a: u32) -> VarKind { if a & 1 == 1 { .Named } else { .Anonymous } }
+
+// ---- Precedence ----------------------------------------------------------------
+
+pub const PREC_NONE: u8 = 0
+pub const PREC_INT: u8 = 1
+pub const PREC_NAME: u8 = 2
+
+@derive(Copy, Eq, Hash)
+pub struct Prec {
+    pub tag: u8 = 0
+    /// The integer, or the interned name.
+    pub val: i32 = 0
+}
+
+pub const ASSOC_NONE: u8 = 0
+pub const ASSOC_LEFT: u8 = 1
+pub const ASSOC_RIGHT: u8 = 2
+
+// ---- Rules ----------------------------------------------------------------------
+
+@derive(Copy, Eq)
+pub enum RuleKind {
+    Blank
+    String
+    Pattern
+    NamedSymbol
+    Sym
+    Seq
+    Choice
+    Repeat
+    Eof
+    Metadata
+    Reserved
+}
+
+/// A pooled rule. The meaning of `a` and `b` depends on the kind:
+/// String(name), Pattern(source, flags), NamedSymbol(name), Sym(symbol),
+/// Seq/Choice(start, count) into `children`, Repeat(rule), Metadata(rule, params),
+/// Reserved(rule, set name).
+@derive(Copy, Eq)
+pub struct Rule {
+    pub kind: RuleKind
+    pub a: u32 = 0
+    pub b: u32 = 0
+}
+
+@derive(Copy, Eq)
+pub struct Params {
+    pub prec: Prec = Prec {}
+    pub assoc: u8 = 0
+    pub dynamic: i32 = 0
+    pub alias: u32 = 0
+    pub field: u32 = 0
+    pub is_token: bool = false
+    pub is_main: bool = false
+}
+
+pub struct RulePool {
+    pub nodes: Vec<Rule>
+    pub children: Vec<u32>
+    pub params: Vec<Params>
+    pub strs: StrPool
+}
+
+pub fn RulePool.new() -> RulePool {
+    RulePool { nodes: [], children: [], params: [], strs: StrPool.new() }
+}
+
+pub fn RulePool.add(mut p: RulePool, kind: RuleKind, a: u32, b: u32) -> u32 {
+    p.nodes.push(Rule { kind, a, b })
+    (p.nodes.len() - 1).to_u32()
+}
+
+pub fn RulePool.set_symbol(mut p: RulePool, id: u32, symbol: u32) {
+    p.nodes[id] = Rule { kind: .Sym, a: symbol }
+}
+
+pub fn RulePool.add_list(mut p: RulePool, kind: RuleKind, ids: Vec<u32>) -> u32 {
+    let start = p.children.len().to_u32()
+    p.children.append_copy(ids)
+    p.add(kind, start, ids.len().to_u32())
+}
+
+pub fn RulePool.child(p: RulePool, r: Rule, i: u64) -> u32 { p.children[r.a.to_u64() + i] }
+
+/// Push a list's children so that they pop in order.
+pub fn RulePool.push_reversed(p: RulePool, r: Rule, mut stack: Vec<u32>) {
+    let i = r.b
+    while i > 0 {
+        i -= 1
+        stack.push(p.children[r.a + i])
+    }
+}
+
+/// Metadata lands on an existing metadata node unless that node is already a token.
+pub fn RulePool.with_params(mut p: RulePool, content: u32, set: (mut Params) -> ()) -> u32 {
+    let node = p.nodes[content]
+    if node.kind == .Metadata && !p.params[node.b].is_token {
+        let q = p.params[node.b]
+        set(mut q)
+        p.params[node.b] = q
+        return content
+    }
+    let q = Params {}
+    set(mut q)
+    p.params.push(q)
+    let id = (p.params.len() - 1).to_u32()
+    p.add(.Metadata, content, id)
+}
+
+/// Splice nested choices into `out`, in order, leaving out structural duplicates.
+pub fn RulePool.flatten_choice(p: RulePool, ids: Vec<u32>, mut out: Vec<u32>) {
+    let stack: Vec<u32> = []
+    let i = ids.len()
+    while i > 0 {
+        i -= 1
+        stack.push(ids[i])
+    }
+    while stack.len() > 0 {
+        let id = stack[stack.len() - 1]
+        stack.truncate(stack.len() - 1)
+        let node = p.nodes[id]
+        if node.kind == .Choice {
+            p.push_reversed(node, mut stack)
+            continue
+        }
+        let seen = false
+        for e in out {
+            if p.same(e, id) {
+                seen = true
+                break
+            }
+        }
+        if !seen { out.push(id) }
+    }
+}
+
+pub fn RulePool.choice(mut p: RulePool, ids: Vec<u32>) -> u32 {
+    let out: Vec<u32> = []
+    p.flatten_choice(ids, mut out)
+    p.add_list(.Choice, out)
+}
+
+@overflow(wrap)
+priv fn mix(h: u64, x: u64) -> u64 { (h.rotate_left(5u64) ^ x) * 0x517c_c1b7_2722_0a95 }
+
+/// A hash that agrees with `same`.
+pub fn RulePool.hash(p: RulePool, root: u32) -> u64 {
+    let h: u64 = 0
+    let stack: Vec<u32> = [root]
+    while stack.len() > 0 {
+        let node = p.nodes[stack[stack.len() - 1]]
+        stack.truncate(stack.len() - 1)
+        let tag: u64 = match node.kind {
+            .Blank => 1
+            .String => 2
+            .Pattern => 3
+            .NamedSymbol => 4
+            .Sym => 5
+            .Seq => 6
+            .Choice => 7
+            .Repeat => 8
+            .Eof => 9
+            .Metadata => 10
+            .Reserved => 11
+        }
+        h = mix(h, tag)
+        match node.kind {
+            .Seq | .Choice => {
+                h = mix(h, node.b.to_u64())
+                p.push_reversed(node, mut stack)
+            }
+            .Repeat => stack.push(node.a)
+            .Metadata => {
+                let q = p.params[node.b]
+                h = mix(h, q.prec.val.to_u32().to_u64())
+                h = mix(h, (q.alias.to_u64() << 32u64) | q.field.to_u64())
+                stack.push(node.a)
+            }
+            .Reserved => {
+                h = mix(h, node.b.to_u64())
+                stack.push(node.a)
+            }
+            _ => { h = mix(h, (node.a.to_u64() << 32u64) | node.b.to_u64()) }
+        }
+    }
+    h
+}
+
+/// Structural equality of two rules.
+pub fn RulePool.same(p: RulePool, left: u32, right: u32) -> bool {
+    let stack: Vec<u32> = [left, right]
+    while stack.len() > 0 {
+        let n = stack.len()
+        let x = p.nodes[stack[n - 2]]
+        let y = p.nodes[stack[n - 1]]
+        stack.truncate(n - 2)
+        if x.kind != y.kind { return false }
+        match x.kind {
+            .Seq | .Choice => {
+                if x.b != y.b { return false }
+                for i in 0..x.b {
+                    stack.push(p.children[x.a + i])
+                    stack.push(p.children[y.a + i])
+                }
+            }
+            .Repeat => {
+                stack.push(x.a)
+                stack.push(y.a)
+            }
+            .Metadata => {
+                if p.params[x.b] != p.params[y.b] { return false }
+                stack.push(x.a)
+                stack.push(y.a)
+            }
+            .Reserved => {
+                if x.b != y.b { return false }
+                stack.push(x.a)
+                stack.push(y.a)
+            }
+            _ => {
+                if x.a != y.a || x.b != y.b { return false }
+            }
+        }
+    }
+    true
+}
+
+/// Whether the rule can only match the empty string.
+pub fn RulePool.matches_empty(p: RulePool, id: u32) -> bool {
+    let node = p.nodes[id]
+    match node.kind {
+        .String => node.a == STR_EMPTY
+        .Metadata | .Repeat | .Reserved => p.matches_empty(node.a)
+        .Choice => {
+            for i in 0..node.b {
+                if p.matches_empty(p.children[node.a + i]) { return true }
+            }
+            false
+        }
+        .Seq => {
+            for i in 0..node.b {
+                if !p.matches_empty(p.children[node.a + i]) { return false }
+            }
+            true
+        }
+        _ => false
+    }
+}
+
+/// Whether `target` is used by the rule. With `external`, a rule that merely is the symbol
+/// `target` does not count.
+pub fn RulePool.references(p: RulePool, id: u32, target: u32, external: bool) -> bool {
+    let node = p.nodes[id]
+    match node.kind {
+        .NamedSymbol => node.a == target && !external
+        .Seq | .Choice => {
+            for i in 0..node.b {
+                if p.references(p.children[node.a + i], target, false) { return true }
+            }
+            false
+        }
+        .Metadata | .Reserved => p.references(node.a, target, external)
+        .Repeat => p.references(node.a, target, false)
+        _ => false
+    }
+}
+
+/// Append each name the rule refers to. `skip_top` ignores a rule that is itself a name.
+pub fn RulePool.collect_names(p: RulePool, id: u32, skip_top: bool, mut out: Vec<u32>) {
+    let node = p.nodes[id]
+    match node.kind {
+        .NamedSymbol => {
+            if !skip_top { out.push(node.a) }
+        }
+        .Seq | .Choice => {
+            for i in 0..node.b { p.collect_names(p.children[node.a + i], false, mut out) }
+        }
+        .Metadata | .Reserved => p.collect_names(node.a, skip_top, mut out)
+        .Repeat => p.collect_names(node.a, false, mut out)
+        _ => {}
+    }
+}

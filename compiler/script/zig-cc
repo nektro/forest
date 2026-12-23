@@ -1,0 +1,19 @@
+#!/bin/bash
+# A C compiler for Blood on a Mac whose own clang is older than 16: `zig cc` compiles, and the
+# system's clang links. Use it with
+#
+#   export BLOOD_CC=$PWD/script/zig-cc
+compile=0
+args=()
+for a in "$@"; do
+  case "$a" in
+    -c|--version) compile=1; args+=("$a") ;;
+    --) ;;
+    -mcpu=apple-*) args+=("-mcpu=apple_${a#-mcpu=apple-}") ;;
+    --target=arm64-apple-macosx*) args+=("-target" "aarch64-macos.13.0") ;;
+    -mmacosx-version-min=*) ;;
+    *) args+=("$a") ;;
+  esac
+done
+if [ $compile = 1 ]; then exec zig cc "${args[@]}"; fi
+exec /usr/bin/clang "$@"

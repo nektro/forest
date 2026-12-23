@@ -1,0 +1,995 @@
+namespace ts.gen
+
+/// Turn a parsed grammar into productions, an NFA for its tokens, and inlining information.
+pub fn prepare_grammar(mut g: Grammar) fails { GenError } {
+    validate_precedences(g)?
+    intern_symbols(mut g)?
+    extract_tokens(mut g)?
+    expand_repeats(mut g)?
+    flatten_grammar(mut g)?
+    validate_indirect_recursion(g)?
+    expand_tokens(mut g)?
+    extract_default_aliases(mut g)
+    process_inlines(mut g)?
+}
+
+pub fn Grammar.is_inlined(g: Grammar, sym: u32) -> bool { is_non_terminal(sym) && has(g.inline, sym) }
+
+// ---- Named precedences -----------------------------------------------------------
+
+priv fn show_entry(g: Grammar, e: u32) -> str {
+    let name = g.text(e >> 1u32)
+    if e & 1 == 1 { "$$.$name" } else { "'$name'" }
+}
+
+/// Every named precedence must be declared, and no two lists may disagree on an order.
+priv fn validate_precedences(g: Grammar) fails { GenError } {
+    // For each pair of entries, whether the one with the lower id comes first.
+    let pairs: Map<u64, bool> = Map.new()
+    let names: Set<u32> = Set.new()
+    for list in g.orderings {
+        for i in 0..list.len() {
+            let x = list[i]
+            if x & 1 == 0 { let _ = names.insert(x >> 1u32) }
+            for j in i + 1..list.len() {
+                let y = list[j]
+                if x == y { continue }
+                let low = if x < y { x } else { y }
+                let high = if x < y { y } else { x }
+                let key = (low.to_u64() << 32u64) | high.to_u64()
+                if pairs.lookup(key) is .Some(low_first) {
+                    if low_first != (x == low) {
+                        // Name the two in alphabetical order, names before symbols.
+                        let p = show_entry(g, x)
+                        let q = show_entry(g, y)
+                        let ordered = if x & 1 != y & 1 { x & 1 == 0 } else { p < q }
+                        let (a, b) = if ordered { (p.clone(), q.clone()) } else { (q.clone(), p.clone()) }
+                        reject("Conflicting orderings for precedences $a and $b")?
+                    }
+                } else {
+                    pairs.insert(key, x == low)
+                }
+            }
+        }
+    }
+    for v in g.variables {
+        let stack: Vec<u32> = [v.root]
+        while stack.len() > 0 {
+            let rule = g.rules.nodes[stack[stack.len() - 1]]
+            stack.truncate(stack.len() - 1)
+            match rule.kind {
+                .Repeat => stack.push(rule.a)
+                .Seq | .Choice => {
+                    for i in 0..rule.b { stack.push(g.rules.children[rule.a + i]) }
+                }
+                .Metadata => {
+                    let prec = g.rules.params[rule.b].prec
+                    if prec.tag == PREC_NAME && !names.contains(prec.val.to_u32()) {
+                        let p = g.text(prec.val.to_u32())
+                        let name = g.text(v.name)
+                        reject("Undeclared precedence '$p' in rule '$name'")?
+                    }
+                    stack.push(rule.a)
+                }
+                _ => {}
+            }
+        }
+    }
+}
+
+// ---- Names to symbols --------------------------------------------------------------
+
+priv fn intern_symbols(mut g: Grammar) fails { GenError } {
+    if kind_for_name(g.text(g.variables[0].name)) == .Hidden { reject("A grammar's start rule must be visible.")? }
+    let symbols: Map<u32, u32> = Map.new()
+    for i in 0..g.variables.len() {
+        let name = g.variables[i].name
+        symbols.insert(name, sym_non_terminal(i))
+        g.variables[i].kind = kind_for_name(g.text(name))
+    }
+    for i in 0..g.externals.len() {
+        let rule = g.rules.nodes[g.externals[i].root]
+        if rule.kind != .NamedSymbol { continue }
+        // A variable of the same name takes precedence.
+        if !symbols.contains(rule.a) { symbols.insert(rule.a, sym_external(i)) }
+        g.externals[i].name = rule.a
+        g.externals[i].kind = kind_for_name(g.text(rule.a))
+    }
+    for i in 0..g.variables.len() {
+        let v = g.variables[i]
+        intern_root(mut g, v.root, v.name, symbols)?
+    }
+    for i in 0..g.externals.len() {
+        let root = g.externals[i].root
+        intern_root(mut g, root, 0, symbols)?
+    }
+    for i in 0..g.extra_roots.len() {
+        let root = g.extra_roots[i]
+        intern_root(mut g, root, 0, symbols)?
+    }
+    for i in 0..g.reserved.len() {
+        for j in 0..g.reserved[i].roots.len() {
+            let root = g.reserved[i].roots[j]
+            intern_root(mut g, root, 0, symbols)?
+        }
+    }
+
+    let supertypes = lookup_all(g, g.supertypes, symbols, " in grammar's supertypes array")?
+    for i in 0..g.conflicts.len() {
+        let list = lookup_all(g, g.conflicts[i], symbols, " in grammar's conflicts array")?
+        g.conflicts[i] = move list
+    }
+    let inline: Vec<u32> = []
+    for name in g.inline {
+        if symbols.lookup(name) is .Some(s) { inline.push(s) }
+    }
+    g.inline = move inline
+    let kept: Vec<u32> = []
+    for i in 0..supertypes.len() {
+        if has(g.inline, supertypes[i]) {
+            let name = g.text(g.supertypes[i])
+            g.warnings.push("rule `$name` is both a supertype and inlined. the supertype is ignored.")
+        } else {
+            kept.push(supertypes[i])
+        }
+    }
+    g.supertypes = move kept
+    if g.word != SYM_NONE {
+        let .Some(s) = symbols.lookup(g.word) else {
+            let name = g.text(g.word)
+            fail GenError { message: "Undefined symbol `$name` as grammar's word token" }
+        }
+        g.word = s
+    }
+    for s in g.supertypes {
+        if is_non_terminal(s) { g.variables[sym_index(s)].kind = .Hidden }
+    }
+}
+
+priv fn lookup_all(g: Grammar, names: Vec<u32>, symbols: Map<u32, u32>, place: str) -> Vec<u32> fails { GenError } {
+    let out: Vec<u32> = []
+    for id in names {
+        let .Some(s) = symbols.lookup(id) else {
+            let name = g.text(id)
+            fail GenError { message: "Undefined symbol `$name`$place" }
+        }
+        out.push(s)
+    }
+    out
+}
+
+priv fn intern_root(mut g: Grammar, root: u32, owner: u32, symbols: Map<u32, u32>) fails { GenError } {
+    let stack: Vec<u32> = [root]
+    while stack.len() > 0 {
+        let id = stack[stack.len() - 1]
+        stack.truncate(stack.len() - 1)
+        let rule = g.rules.nodes[id]
+        match rule.kind {
+            .NamedSymbol => {
+                let .Some(s) = symbols.lookup(rule.a) else {
+                    let name = g.text(rule.a)
+                    fail GenError { message: "Undefined symbol `$name`" }
+                }
+                g.rules.set_symbol(id, s)
+            }
+            .Seq | .Choice => {
+                if rule.b == 1 {
+                    let only = g.rules.nodes[g.rules.children[rule.a]].kind
+                    if only == .String || only == .Pattern {
+                        let name = if owner == 0 { "<ANONYMOUS>" } else { g.text(owner) }
+                        let kind = if rule.kind == .Choice { "choice" } else { "seq" }
+                        g.warnings.push("rule $name contains a `$kind` rule with a single element. this is unnecessary.")
+                    }
+                }
+                g.rules.push_reversed(rule, mut stack)
+            }
+            .Repeat | .Metadata | .Reserved => stack.push(rule.a)
+            _ => {}
+        }
+    }
+}
+
+// ---- Tokens --------------------------------------------------------------------------
+
+struct TokenExtractor {
+    uses: Vec<u32>
+    /// Tokens by the hash of their rule.
+    by_hash: Map<u64, Vec<u32>>
+}
+
+priv fn find_token(x: TokenExtractor, g: Grammar, root: u32) -> u32 {
+    let h = g.rules.hash(root)
+    let i = x.by_hash.index_of_opt(h)
+    if i is .Some(at) {
+        for t in x.by_hash.values_view()[at] {
+            if g.rules.same(g.tokens[t].root, root) { return t }
+        }
+    }
+    SYM_NONE
+}
+
+priv fn extract_token(mut x: TokenExtractor, mut g: Grammar, root: u32, literal: u32, owner: u32, mut count: u64, is_first: bool) -> u32 fails { GenError } {
+    let found = find_token(x, g, root)
+    if found != SYM_NONE {
+        x.uses[found] += 1
+        return found
+    }
+    let name = literal
+    let kind: VarKind = .Anonymous
+    let owner_name = if owner == 0 { "" } else { g.text(owner) }
+    if literal == 0 {
+        count += 1
+        kind = .Auxiliary
+        name = g.rules.strs.intern("${owner_name}_token$count")
+    } else if literal == STR_EMPTY && !is_first {
+        reject("The rule `$owner_name` contains an empty string.\n\nTree-sitter does not support syntactic rules that contain an empty string\nunless they are used only as the grammar's start rule.\n")?
+    }
+    // The node at `root` is about to become a reference to the token, so give the token a
+    // node of its own.
+    let rule = g.rules.nodes[root]
+    let own = g.rules.add(rule.kind, rule.a, rule.b)
+    let id = g.tokens.len().to_u32()
+    g.tokens.push(Token { name, kind, root: own })
+    x.uses.push(1)
+    x.by_hash.push_entry(g.rules.hash(own), id)
+    id
+}
+
+priv fn extract_in_root(mut x: TokenExtractor, mut g: Grammar, root: u32, owner: u32, is_first: bool) fails { GenError } {
+    let count: u64 = 0
+    let stack: Vec<u32> = [root]
+    while stack.len() > 0 {
+        let id = stack[stack.len() - 1]
+        stack.truncate(stack.len() - 1)
+        let rule = g.rules.nodes[id]
+        match rule.kind {
+            .String | .Pattern => {
+                let literal = if rule.kind == .String { rule.a } else { 0 }
+                let t = extract_token(mut x, mut g, id, literal, owner, mut count, is_first)?
+                g.rules.set_symbol(id, sym_terminal(t.to_u64()))
+            }
+            .Metadata => {
+                let p = g.rules.params[rule.b]
+                if !p.is_token {
+                    stack.push(rule.a)
+                    continue
+                }
+                let inner = g.rules.nodes[rule.a]
+                let literal = if inner.kind == .String { inner.a } else { 0 }
+                p.is_token = false
+                // A wrapper that says nothing else is dropped.
+                let token_root = if p == (Params {}) { rule.a } else { id }
+                let t = extract_token(mut x, mut g, token_root, literal, owner, mut count, is_first)?
+                g.rules.set_symbol(id, sym_terminal(t.to_u64()))
+            }
+            .Seq | .Choice => g.rules.push_reversed(rule, mut stack)
+            .Repeat | .Reserved => stack.push(rule.a)
+            _ => {}
+        }
+    }
+}
+
+/// Move the literals and patterns of the rules into tokens.
+priv fn extract_tokens(mut g: Grammar) fails { GenError } {
+    let x = TokenExtractor { uses: [], by_hash: Map.new() }
+    for i in 0..g.variables.len() {
+        let v = g.variables[i]
+        extract_in_root(mut x, mut g, v.root, v.name, i == 0)?
+    }
+    for i in 0..g.externals.len() {
+        let e = g.externals[i]
+        extract_in_root(mut x, mut g, e.root, e.name, false)?
+    }
+
+    // A variable that is nothing but a token no other rule uses becomes that token.
+    let renamed: Vec<u32> = []
+    let kept: Vec<Variable> = []
+    for i in 0..g.variables.len() {
+        let v = g.variables[i]
+        let rule = g.rules.nodes[v.root]
+        if i > 0 && rule.kind == .Sym && is_terminal(rule.a) {
+            let t = sym_index(rule.a)
+            if x.uses[t] == 1 && (g.tokens[t].kind == .Auxiliary || v.kind != .Hidden) {
+                g.tokens[t].kind = v.kind
+                g.tokens[t].name = v.name
+                renamed.push(rule.a)
+                continue
+            }
+        }
+        renamed.push(sym_non_terminal(kept.len()))
+        kept.push(v)
+    }
+    g.variables = move kept
+    for i in 0..g.variables.len() {
+        let root = g.variables[i].root
+        renumber(mut g, root, renamed)
+    }
+    for i in 0..g.externals.len() {
+        let root = g.externals[i].root
+        renumber(mut g, root, renamed)
+    }
+    for i in 0..g.conflicts.len() {
+        let list: Vec<u32> = []
+        for s in g.conflicts[i] { list.push(new_symbol(s, renamed)) }
+        list.sort()
+        list.dedup()
+        g.conflicts[i] = move list
+    }
+    for i in 0..g.supertypes.len() {
+        let s = new_symbol(g.supertypes[i], renamed)
+        if is_terminal(s) {
+            let name = g.sym_name(s)
+            reject("Terminal rule '$name' cannot be used as a supertype")?
+        }
+        g.supertypes[i] = s
+    }
+    for i in 0..g.inline.len() { g.inline[i] = new_symbol(g.inline[i], renamed) }
+
+    for i in 0..g.extra_roots.len() {
+        let root = g.extra_roots[i]
+        let s = root_symbol(x, g, root, renamed)
+        if s == SYM_NONE { g.separators.push(root) } else { g.extras.push(s) }
+    }
+
+    for i in 0..g.externals.len() {
+        let e = g.externals[i]
+        let rule = g.rules.nodes[e.root]
+        if rule.kind != .Sym { reject("Non-symbol rules cannot be used as external tokens")? }
+        if is_non_terminal(rule.a) {
+            let name = g.sym_name(rule.a)
+            reject("Rule '$name' cannot be used as both an external token and a non-terminal rule")?
+        }
+        if is_external(rule.a) {
+            if e.name == 0 { reject("Non-symbol rules cannot be used as external tokens")? }
+        } else {
+            g.externals[i].name = g.tokens[sym_index(rule.a)].name
+            g.externals[i].internal = rule.a
+        }
+    }
+
+    if g.word != SYM_NONE {
+        g.word = new_symbol(g.word, renamed)
+        if is_non_terminal(g.word) {
+            let at = sym_index(g.word)
+            let message = "Non-terminal symbol '${g.sym_name(g.word)}' cannot be used as the word token"
+            for i in 0..g.variables.len() {
+                if i != at && g.rules.same(g.variables[i].root, g.variables[at].root) {
+                    let other = g.text(g.variables[i].name)
+                    message.push(", because its rule is duplicated in '$other'")
+                    break
+                }
+            }
+            message.push("\n")
+            reject(message)?
+        }
+    }
+
+    for i in 0..g.reserved.len() {
+        let symbols: Vec<u32> = []
+        for root in g.reserved[i].roots {
+            let s = root_symbol(x, g, root, renamed)
+            if s == SYM_NONE {
+                let rule = g.rules.nodes[root]
+                if rule.kind == .Metadata { rule = g.rules.nodes[rule.a] }
+                let name = if rule.kind == .String || rule.kind == .Pattern { g.text(rule.a) } else { "unknown" }
+                reject("Reserved word '$name' must be a token")?
+            }
+            symbols.push(s)
+        }
+        g.reserved[i].symbols = move symbols
+    }
+}
+
+priv fn new_symbol(s: u32, renamed: Vec<u32>) -> u32 { if is_non_terminal(s) { renamed[sym_index(s)] } else { s } }
+
+/// The symbol a rule is, or the token with the same rule, or `SYM_NONE`.
+priv fn root_symbol(x: TokenExtractor, g: Grammar, root: u32, renamed: Vec<u32>) -> u32 {
+    let rule = g.rules.nodes[root]
+    if rule.kind == .Sym { return new_symbol(rule.a, renamed) }
+    let t = find_token(x, g, root)
+    if t == SYM_NONE { t } else { sym_terminal(t.to_u64()) }
+}
+
+priv fn renumber(mut g: Grammar, root: u32, renamed: Vec<u32>) {
+    let stack: Vec<u32> = [root]
+    while stack.len() > 0 {
+        let id = stack[stack.len() - 1]
+        stack.truncate(stack.len() - 1)
+        let rule = g.rules.nodes[id]
+        match rule.kind {
+            .Sym => g.rules.set_symbol(id, new_symbol(rule.a, renamed))
+            .Seq | .Choice => g.rules.push_reversed(rule, mut stack)
+            .Repeat | .Metadata | .Reserved => stack.push(rule.a)
+            _ => {}
+        }
+    }
+}
+
+// ---- Repetitions -----------------------------------------------------------------------
+
+/// How a rule can match without reading a character.
+@derive(Copy, Eq)
+struct Width {
+    /// By matching nothing.
+    empty: bool = false
+    /// By matching the end of the input.
+    eof: bool = false
+}
+
+struct Repeats {
+    widths: Vec<Width>
+    /// Repeated content by hash, with the variable that repeats it.
+    by_hash: Map<u64, Vec<(u32, u32)>>
+}
+
+priv fn width(widths: Vec<Width>, p: RulePool, id: u32) -> Width {
+    let rule = p.nodes[id]
+    match rule.kind {
+        .Blank => Width { empty: true }
+        .String => Width { empty: rule.a == STR_EMPTY }
+        .Eof => Width { eof: true }
+        // An external scanner may return an empty token.
+        .Sym => {
+            let kind = sym_kind(rule.a)
+            if kind == KIND_NON_TERMINAL { widths[sym_index(rule.a)] } else { Width { empty: kind == KIND_EXTERNAL, eof: kind == KIND_END } }
+        }
+        .Repeat | .Metadata | .Reserved => width(widths, p, rule.a)
+        .Choice => {
+            let w = Width {}
+            for i in 0..rule.b {
+                let c = width(widths, p, p.children[rule.a + i])
+                w.empty = w.empty || c.empty
+                w.eof = w.eof || c.eof
+            }
+            w
+        }
+        .Seq => {
+            let empty = true
+            let any_eof = false
+            let all_zero = true
+            for i in 0..rule.b {
+                let c = width(widths, p, p.children[rule.a + i])
+                empty = empty && c.empty
+                any_eof = any_eof || c.eof
+                all_zero = all_zero && (c.empty || c.eof)
+            }
+            Width { empty, eof: all_zero && any_eof }
+        }
+        _ => Width {}
+    }
+}
+
+/// Replace each repetition by a variable that repeats its content as a binary tree.
+priv fn expand_repeats(mut g: Grammar) fails { GenError } {
+    let r = Repeats { widths: [], by_hash: Map.new() }
+    let count = g.variables.len()
+    for _ in 0..count { r.widths.push(Width {}) }
+    // Rules refer to each other, so repeat until nothing changes.
+    while true {
+        let changed = false
+        for i in 0..count {
+            let w = width(r.widths, g.rules, g.variables[i].root)
+            let old = r.widths[i]
+            let new = Width { empty: old.empty || w.empty, eof: old.eof || w.eof }
+            if new != old {
+                r.widths[i] = new
+                changed = true
+            }
+        }
+        if !changed { break }
+    }
+    for i in 0..count {
+        let v = g.variables[i]
+        let rule = g.rules.nodes[v.root]
+        let counter: u64 = 0
+        if v.kind == .Hidden && rule.kind == .Repeat {
+            // The variable itself becomes the tree, and so can no longer be inlined.
+            check_repeat(r, g, rule.a, v.name)?
+            expand_in(mut r, mut g, rule.a, v.name, mut counter)?
+            let symbol = sym_non_terminal(i)
+            g.variables[i].root = binary_tree(mut g, symbol, rule.a)
+            g.variables[i].kind = .Auxiliary
+            g.inline = without(g.inline, [symbol])
+        } else {
+            expand_in(mut r, mut g, v.root, v.name, mut counter)?
+        }
+    }
+}
+
+priv fn check_repeat(r: Repeats, g: Grammar, content: u32, owner: u32) -> Width fails { GenError } {
+    let w = width(r.widths, g.rules, content)
+    if w.eof {
+        let name = g.text(owner)
+        reject("Rule `$name` contains a repetition that can match the empty string at end of input")?
+    }
+    w
+}
+
+/// Innermost repetitions first. `reserved` nodes are left alone.
+priv fn expand_in(mut r: Repeats, mut g: Grammar, id: u32, owner: u32, mut counter: u64) fails { GenError } {
+    let rule = g.rules.nodes[id]
+    match rule.kind {
+        .Seq | .Choice => {
+            for i in 0..rule.b {
+                let child = g.rules.children[rule.a + i]
+                expand_in(mut r, mut g, child, owner, mut counter)?
+            }
+        }
+        .Metadata => expand_in(mut r, mut g, rule.a, owner, mut counter)?
+        .Repeat => {
+            expand_in(mut r, mut g, rule.a, owner, mut counter)?
+            let w = check_repeat(r, g, rule.a, owner)?
+            let h = g.rules.hash(rule.a)
+            if r.by_hash.index_of_opt(h) is .Some(at) {
+                for (content, symbol) in r.by_hash.values_view()[at] {
+                    if g.rules.same(content, rule.a) {
+                        g.rules.set_symbol(id, symbol)
+                        return
+                    }
+                }
+            }
+            counter += 1
+            let base = g.text(owner)
+            let name = g.rules.strs.intern("${base}_repeat$counter")
+            let symbol = sym_non_terminal(g.variables.len())
+            r.widths.push(w)
+            r.by_hash.push_entry(h, (rule.a, symbol))
+            let root = binary_tree(mut g, symbol, rule.a)
+            g.variables.push(Variable { name, root, kind: .Auxiliary })
+            g.rules.set_symbol(id, symbol)
+        }
+        _ => {}
+    }
+}
+
+/// `choice(seq(symbol, symbol), content)`
+priv fn binary_tree(mut g: Grammar, symbol: u32, content: u32) -> u32 {
+    let x = g.rules.add(.Sym, symbol, 0)
+    let y = g.rules.add(.Sym, symbol, 0)
+    let pair = g.rules.add_list(.Seq, [x, y])
+    let ids: Vec<u32> = []
+    g.rules.flatten_choice([pair, content], mut ids)
+    if ids.len() == 1 { ids[0] } else { g.rules.add_list(.Choice, ids) }
+}
+
+// ---- Productions --------------------------------------------------------------------------
+
+/// Walks one path through a rule at a time, taking one branch at each choice. The branches
+/// taken are counted up like a number whose digits have different bases.
+struct Flattener {
+    steps: Vec<Step> = []
+    dynamic: i32 = 0
+    /// The path met an empty choice.
+    dead: bool = false
+    branches: Vec<u32> = []
+    sizes: Vec<u32> = []
+}
+
+priv fn next_path(mut f: Flattener) -> bool {
+    let i = f.sizes.len()
+    while i > 0 {
+        i -= 1
+        if f.branches[i] + 1 < f.sizes[i] {
+            f.branches[i] += 1
+            f.branches.truncate(i + 1)
+            return true
+        }
+    }
+    false
+}
+
+priv fn magnitude(x: i32) -> i64 { if x < 0 { 0 - x.to_i64() } else { x.to_i64() } }
+
+/// Tells whether the rule added a step.
+priv fn flatten_rule(mut f: Flattener, g: Grammar, id: u32, ctx: Step, at_end: bool) -> bool fails { GenError } {
+    let rule = g.rules.nodes[id]
+    match rule.kind {
+        .Sym | .Eof => {
+            let step = ctx
+            step.sym = if rule.kind == .Eof { SYM_END } else { rule.a }
+            f.steps.push(step)
+            true
+        }
+        .Seq => {
+            let pushed = false
+            for i in 0..rule.b {
+                if flatten_rule(mut f, g, g.rules.children[rule.a + i], ctx, at_end && i + 1 == rule.b)? { pushed = true }
+                if f.dead { break }
+            }
+            pushed
+        }
+        .Choice => {
+            if rule.b == 0 {
+                f.dead = true
+                return false
+            }
+            let depth = f.sizes.len()
+            f.sizes.push(rule.b)
+            if depth == f.branches.len() { f.branches.push(0) }
+            flatten_rule(mut f, g, g.rules.children[rule.a + f.branches[depth]], ctx, at_end)?
+        }
+        .Metadata => {
+            let p = g.rules.params[rule.b]
+            let inner = ctx
+            if p.prec.tag != PREC_NONE { inner.prec = p.prec }
+            if p.assoc != ASSOC_NONE { inner.assoc = p.assoc }
+            if p.alias != 0 { inner.alias = p.alias }
+            if p.field != 0 { inner.field = p.field }
+            if magnitude(p.dynamic) > magnitude(f.dynamic) { f.dynamic = p.dynamic }
+            let pushed = flatten_rule(mut f, g, rule.a, inner, at_end)?
+            if pushed && !at_end {
+                // A step's precedence is about the position after it, and the position after
+                // the last step here is outside this rule.
+                let last = f.steps.len() - 1
+                if p.prec.tag != PREC_NONE { f.steps[last].prec = ctx.prec }
+                if p.assoc != ASSOC_NONE { f.steps[last].assoc = ctx.assoc }
+            }
+            pushed
+        }
+        .Reserved => {
+            let inner = ctx
+            let found = false
+            for i in 0..g.reserved.len() {
+                if g.reserved[i].name == rule.b {
+                    inner.reserved = i.to_u32()
+                    found = true
+                }
+            }
+            if !found {
+                let name = g.text(rule.b)
+                reject("No such reserved word set: $name")?
+            }
+            flatten_rule(mut f, g, rule.a, inner, at_end)?
+        }
+        _ => false
+    }
+}
+
+pub fn same_steps(x: Vec<Step>, start: u32, len: u32, y: Vec<Step>) -> bool {
+    if len != y.len() { return false }
+    for i in 0..len {
+        if x[start + i] != y[i] { return false }
+    }
+    true
+}
+
+priv fn flatten_grammar(mut g: Grammar) fails { GenError } {
+    if g.reserved.len() > 0xFFFF {
+        reject("Reserved word set count ${g.reserved.len()} exceeds the maximum of 65535")?
+    }
+    for v in 0..g.variables.len() {
+        let first = g.prods.len().to_u32()
+        let misplaced_eof = false
+        let f = Flattener {}
+        while true {
+            f.steps.clear()
+            f.sizes.clear()
+            f.dynamic = 0
+            f.dead = false
+            let _ = flatten_rule(mut f, g, g.variables[v].root, Step { sym: 0 }, true)?
+            if !f.dead {
+                // `eof()` is only of use as the last step, where it becomes a flag.
+                let eof_at = f.steps.len()
+                for i in 0..f.steps.len() {
+                    if f.steps[i].sym == SYM_END {
+                        eof_at = i
+                        break
+                    }
+                }
+                let needs_eof = eof_at < f.steps.len()
+                if needs_eof && eof_at + 1 != f.steps.len() {
+                    misplaced_eof = true
+                } else {
+                    if needs_eof { f.steps.truncate(eof_at) }
+                    let known = false
+                    for i in first..g.prods.len().to_u32() {
+                        let p = g.prods[i]
+                        if p.dynamic == f.dynamic && p.needs_eof == needs_eof && same_steps(g.steps, p.start, p.len, f.steps) {
+                            known = true
+                            break
+                        }
+                    }
+                    if !known { let _ = add_production(mut g, f.steps, f.dynamic, needs_eof) }
+                }
+            }
+            if !next_path(mut f) { break }
+        }
+        let last = g.prods.len().to_u32()
+        if misplaced_eof && first == last {
+            let name = g.text(g.variables[v].name)
+            reject("Rule `$name` has no reachable productions.")?
+        }
+        g.variables[v].first = first
+        g.variables[v].last = last
+    }
+
+    let used: Set<u32> = Set.new()
+    for s in g.steps { let _ = used.insert(s.sym) }
+    for i in 0..g.variables.len() {
+        let v = g.variables[i]
+        let symbol = sym_non_terminal(i)
+        let inlined = has(g.inline, symbol)
+        for p in v.first..v.last {
+            let prod = g.prods[p]
+            if prod.len == 0 && !prod.needs_eof && used.contains(symbol) {
+                let name = g.text(v.name)
+                reject("The rule `$name` matches the empty string.\n\nTree-sitter does not support syntactic rules that match the empty string\nunless they are used only as the grammar's start rule.\n")?
+            }
+            if !inlined { continue }
+            for k in prod.start..prod.start + prod.len {
+                if g.steps[k].sym == symbol {
+                    let name = g.text(v.name)
+                    reject("Rule `$name` cannot be inlined because it contains a reference to itself")?
+                }
+            }
+        }
+    }
+}
+
+priv fn add_production(mut g: Grammar, steps: Vec<Step>, dynamic: i32, needs_eof: bool) -> u32 {
+    let start = g.steps.len().to_u32()
+    g.steps.append_copy(steps)
+    g.prods.push(Production { start, len: steps.len().to_u32(), dynamic, needs_eof })
+    (g.prods.len() - 1).to_u32()
+}
+
+// ---- Rules that derive themselves -------------------------------------------------------------
+
+/// Refuse rules that can become each other forever, such as `a: b` with `b: a`.
+priv fn validate_indirect_recursion(g: Grammar) fails { GenError } {
+    let edges: Vec<Vec<u32>> = []
+    for v in g.variables {
+        let to: Vec<u32> = []
+        for p in v.first..v.last {
+            let prod = g.prods[p]
+            if prod.len != 1 { continue }
+            let s = g.steps[prod.start].sym
+            if is_non_terminal(s) && g.variables[sym_index(s)].name != v.name { to.push(sym_index(s)) }
+        }
+        to.sort_by { a, b => g.variables[a].name.cmp(g.variables[b].name) }
+        to.dedup()
+        edges.push(move to)
+    }
+    let visited = Vec.filled(g.variables.len(), false)
+    let path: Vec<u32> = []
+    for i in 0..g.variables.len() {
+        path.clear()
+        let start = find_cycle(edges, i.to_u32(), mut visited, mut path)
+        if start == SYM_NONE { continue }
+        let message = "Grammar contains an indirectly recursive rule: "
+        for k in start..path.len().to_u32() {
+            if k > start { message.push(" -> ") }
+            message.push(g.text(g.variables[path[k]].name))
+        }
+        reject(message)?
+    }
+}
+
+/// Where in `path` a cycle starts, or `SYM_NONE`. The path then ends with its first variable.
+priv fn find_cycle(edges: Vec<Vec<u32>>, at: u32, mut visited: Vec<bool>, mut path: Vec<u32>) -> u32 {
+    for i in 0..path.len() {
+        if path[i] == at {
+            path.push(at)
+            return i.to_u32()
+        }
+    }
+    if visited[at] { return SYM_NONE }
+    path.push(at)
+    visited[at] = true
+    for next in edges[at] {
+        let found = find_cycle(edges, next, mut visited, mut path)
+        if found != SYM_NONE { return found }
+    }
+    path.truncate(path.len() - 1)
+    SYM_NONE
+}
+
+// ---- Default aliases -----------------------------------------------------------------------------
+
+/// Give symbols that always appear under an alias their most common one as a default. That
+/// takes less room than per-production aliases, and applies inside of errors as well.
+priv fn extract_default_aliases(mut g: Grammar) {
+    // How often each symbol has each alias, as (alias, count). No entry if it goes without.
+    let seen: Map<u32, Vec<(u32, u32)>> = Map.new()
+    let unaliased: Set<u32> = Set.new()
+    for s in g.extras { let _ = unaliased.insert(s) }
+    for s in g.steps {
+        if g.is_inlined(s.sym) { continue }
+        if s.alias == 0 {
+            let _ = unaliased.insert(s.sym)
+            continue
+        }
+        let list = seen.lookup(s.sym) ?? []
+        let known = false
+        for i in 0..list.len() {
+            if list[i].0 == s.alias {
+                list[i].1 += 1
+                known = true
+            }
+        }
+        if !known { list.push((s.alias, 1)) }
+        seen.insert(s.sym, list)
+    }
+    let symbols: Vec<u32> = []
+    for s in seen.keys_view() {
+        if !unaliased.contains(s) { symbols.push(s) }
+    }
+    symbols.sort()
+    for s in symbols {
+        let best: u32 = 0
+        let most: u32 = 0
+        for (alias, count) in seen.lookup(s) ?? [] {
+            if count > most {
+                best = alias
+                most = count
+            }
+        }
+        g.default_aliases.insert(s, best)
+    }
+
+    // A step need not state its symbol's default alias, unless another production of the
+    // variable has the alias at the same position for another reason.
+    for v in g.variables {
+        let needed: Set<u64> = Set.new()
+        for i in v.first..v.last {
+            let p = g.prods[i]
+            for j in 0..p.len {
+                let step = g.steps[p.start + j]
+                if step.alias != 0 && g.default_aliases.lookup(step.sym) != .Some(step.alias) { let _ = needed.insert((j.to_u64() << 32u32) | step.alias.to_u64()) }
+            }
+        }
+        for i in v.first..v.last {
+            let p = g.prods[i]
+            for j in 0..p.len {
+                let at = p.start + j
+                let step = g.steps[at]
+                if step.alias == 0 || g.default_aliases.lookup(step.sym) != .Some(step.alias) { continue }
+                if !needed.contains((j.to_u64() << 32u32) | step.alias.to_u64()) { g.steps[at].alias = 0 }
+            }
+        }
+    }
+}
+
+// ---- Inlining --------------------------------------------------------------------------------------
+
+struct Draft {
+    steps: Vec<Step>
+    dynamic: i32
+    needs_eof: bool
+}
+
+pub fn inline_key(prod: u32, step: u32) -> u64 { (prod.to_u64() << 32u64) | step.to_u64() }
+
+/// For every position before a variable to inline, make the productions that have the
+/// variable's own productions in its place.
+priv fn process_inlines(mut g: Grammar) fails { GenError } {
+    if g.inline.len() == 0 { return }
+    for s in g.inline {
+        let name = g.sym_name(s)
+        if is_external(s) { reject("External token `$name` cannot be inlined")? }
+        if is_terminal(s) { reject("Token `$name` cannot be inlined")? }
+        if s == sym_non_terminal(0) { reject("Rule `$name` cannot be inlined because it is the first rule")? }
+    }
+    let made: Map<u64, Vec<u32>> = Map.new()
+    let alive: Vec<bool> = []
+    for prod in 0..g.prods.len().to_u32() {
+        let survived = false
+        let work: Vec<(u32, u32)> = [(prod, 0)]
+        while work.len() > 0 {
+            let next: Vec<(u32, u32)> = []
+            let i: u64 = 0
+            // One round moves every entry on by a step, but expands inlined ones fully first.
+            let queue = move work
+            while i < queue.len() {
+                let (id, step) = queue[i]
+                i += 1
+                let p = g.prods[id]
+                if step >= p.len {
+                    survived = true
+                } else if g.is_inlined(g.steps[p.start + step].sym) {
+                    let ids = inline_at(mut g, mut made, id, step)
+                    let rest: Vec<(u32, u32)> = []
+                    for x in ids { rest.push((x, step)) }
+                    for k in i..queue.len() { rest.push(queue[k]) }
+                    queue = move rest
+                    i = 0
+                } else {
+                    next.push((id, step + 1))
+                }
+            }
+            work = move next
+        }
+        alive.push(survived)
+    }
+    for i in 0..g.variables.len() {
+        let v = g.variables[i]
+        let dead = v.first < v.last
+        for p in v.first..v.last {
+            if alive[p] { dead = false }
+        }
+        if !dead { continue }
+        let used = i == 0
+        for s in g.steps {
+            if s.sym == sym_non_terminal(i) { used = true }
+        }
+        if used {
+            let name = g.text(v.name)
+            reject("Rule `$name` has no reachable productions after inlining")?
+        }
+    }
+}
+
+priv fn inline_at(mut g: Grammar, mut made: Map<u64, Vec<u32>>, prod: u32, at: u32) -> Vec<u32> {
+    let key = inline_key(prod, at)
+    if g.inlined.lookup(key) is .Some(ids) { return ids.clone() }
+    let src = g.prods[prod]
+    let steps: Vec<Step> = []
+    for i in src.start..src.start + src.len { steps.push(g.steps[i]) }
+    // Drafts yet to look at, the next one last.
+    let work: Vec<Draft> = [Draft { steps, dynamic: src.dynamic, needs_eof: src.needs_eof }]
+    let out: Vec<u32> = []
+    while work.len() > 0 {
+        let d = work.pop() catch { std.NotFound { .. } => { break } }
+        if at < d.steps.len() && g.is_inlined(d.steps[at].sym) {
+            let removed = d.steps[at]
+            let v = g.variables[sym_index(removed.sym)]
+            let i = v.last
+            while i > v.first {
+                i -= 1
+                let p = g.prods[i]
+                if p.needs_eof && at + 1 < d.steps.len() { continue }
+                work.push(spliced(g, d, at, removed, p))
+            }
+            continue
+        }
+        out.push(intern_production(mut g, mut made, d))
+    }
+    g.inlined.insert(key, out.clone())
+    out
+}
+
+/// The draft with the step at `at` replaced by those of `p`, which take over its settings.
+priv fn spliced(g: Grammar, d: Draft, at: u32, removed: Step, p: Production) -> Draft {
+    let steps: Vec<Step> = []
+    for i in 0..at { steps.push(d.steps[i]) }
+    for i in 0..p.len {
+        let s = g.steps[p.start + i]
+        if removed.alias != 0 { s.alias = removed.alias }
+        if removed.field != 0 { s.field = removed.field }
+        if i + 1 == p.len {
+            if s.prec.tag == PREC_NONE { s.prec = removed.prec }
+            if s.assoc == ASSOC_NONE { s.assoc = removed.assoc }
+        }
+        steps.push(s)
+    }
+    for i in at + 1..d.steps.len().to_u32() { steps.push(d.steps[i]) }
+    Draft {
+        steps
+        dynamic: if magnitude(p.dynamic) > magnitude(d.dynamic) { p.dynamic } else { d.dynamic }
+        needs_eof: d.needs_eof || p.needs_eof
+    }
+}
+
+/// The id of a production made by inlining. Equal ones share an id.
+priv fn intern_production(mut g: Grammar, mut made: Map<u64, Vec<u32>>, d: Draft) -> u32 {
+    let h = hash_steps(d.steps)
+    if made.index_of_opt(h) is .Some(at) {
+        for id in made.values_view()[at] {
+            let p = g.prods[id]
+            if p.dynamic == d.dynamic && p.needs_eof == d.needs_eof && same_steps(g.steps, p.start, p.len, d.steps) { return id }
+        }
+    }
+    let id = add_production(mut g, d.steps, d.dynamic, d.needs_eof)
+    made.push_entry(h, id)
+    id
+}
+
+priv fn hash_steps(steps: Vec<Step>) -> u64 {
+    let h: u64 = steps.len()
+    for s in steps {
+        h = mix(h, (s.sym.to_u64() << 32u64) | s.alias.to_u64())
+        h = mix(h, (s.field.to_u64() << 32u64) | s.prec.val.to_u32().to_u64())
+        h = mix(h, (s.reserved.to_u64() << 8u64) | s.assoc.to_u64())
+    }
+    h
+}

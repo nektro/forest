@@ -1,0 +1,446 @@
+namespace ts.gen
+
+/// One symbol of a production, with the settings in force at it.
+@derive(Copy, Eq, Hash)
+pub struct Step {
+    pub sym: u32
+    pub prec: Prec = Prec {}
+    pub assoc: u8 = 0
+    pub alias: u32 = 0
+    pub field: u32 = 0
+    /// Index of the reserved word set.
+    pub reserved: u32 = 0
+}
+
+/// For steps that are not part of the grammar's text.
+pub const NO_RESERVED: u32 = 0xFFFF
+
+/// `steps[start..start + len]`.
+@derive(Copy, Eq)
+pub struct Production {
+    pub start: u32
+    pub len: u32
+    pub dynamic: i32 = 0
+    /// The production ended with `eof()`.
+    pub needs_eof: bool = false
+}
+
+@derive(Copy)
+pub struct Variable {
+    pub name: u32
+    pub root: u32
+    pub kind: VarKind = .Named
+    /// Its productions are `prods[first..last]`.
+    pub first: u32 = 0
+    pub last: u32 = 0
+}
+
+@derive(Copy)
+pub struct Token {
+    pub name: u32
+    pub kind: VarKind
+    pub root: u32
+    pub implicit_prec: i32 = 0
+    /// The token's entry state in the NFA, which is also its highest.
+    pub start_state: u32 = 0
+}
+
+@derive(Copy)
+pub struct External {
+    pub name: u32
+    pub kind: VarKind
+    pub root: u32
+    /// The terminal the lexer can also match, or `SYM_NONE`.
+    pub internal: u32 = SYM_NONE
+}
+
+pub struct ReservedSet {
+    pub name: u32
+    pub roots: Vec<u32>
+    pub symbols: Vec<u32> = []
+}
+
+/// A grammar. Each preparation pass rewrites it in place, until only `variables`, `steps` and
+/// `prods` describe the syntax, and `tokens` and the NFA the lexemes.
+pub struct Grammar {
+    pub rules: RulePool
+    pub name: u32 = STR_EMPTY
+    pub variables: Vec<Variable> = []
+    pub externals: Vec<External> = []
+    pub extra_roots: Vec<u32> = []
+    pub reserved: Vec<ReservedSet> = []
+    /// Names while parsing, then symbols. Likewise for the next three.
+    pub supertypes: Vec<u32> = []
+    pub conflicts: Vec<Vec<u32>> = []
+    pub inline: Vec<u32> = []
+    pub word: u32 = SYM_NONE
+    /// Entries are `name << 1 | is_symbol`, from the highest precedence to the lowest.
+    pub orderings: Vec<Vec<u32>> = []
+
+    pub tokens: Vec<Token> = []
+    /// Extras that only separate tokens.
+    pub separators: Vec<u32> = []
+    pub extras: Vec<u32> = []
+
+    pub steps: Vec<Step> = []
+    pub prods: Vec<Production> = []
+    /// For `production << 32 | step`, the productions with the inlined variable replaced.
+    pub inlined: Map<u64, Vec<u32>>
+    /// The alias of each symbol that has a default one, in symbol order.
+    pub default_aliases: Map<u32, u32>
+    pub nfa: Nfa
+    pub warnings: Vec<str> = []
+}
+
+pub fn Grammar.new() -> Grammar {
+    Grammar { rules: RulePool.new(), inlined: Map.new(), default_aliases: Map.new(), nfa: Nfa.new() }
+}
+
+pub fn Grammar.text(g: Grammar, id: u32) -> str { g.rules.strs.names[id].clone() }
+
+/// The name of a symbol, as diagnostics show it.
+pub fn Grammar.sym_name(g: Grammar, s: u32) -> str {
+    let i = sym_index(s)
+    let kind = sym_kind(s)
+    if kind == KIND_NON_TERMINAL { return g.text(g.variables[i].name) }
+    if kind == KIND_EXTERNAL { return g.text(g.externals[i].name) }
+    if kind == KIND_TERMINAL { return g.text(g.tokens[i].name) }
+    "end"
+}
+
+/// Stop with a message.
+pub fn reject(message: str) -> () fails { GenError } { fail GenError { message: message.clone() } }
+
+pub fn has(v: Vec<u32>, x: u32) -> bool {
+    for e in v {
+        if e == x { return true }
+    }
+    false
+}
+
+/// The parts with a separator between them.
+pub fn joined(parts: Vec<str>, separator: str) -> str {
+    let out = ""
+    for i in 0..parts.len() {
+        if i > 0 { out.push(separator) }
+        out.push(parts[i])
+    }
+    out
+}
+
+// ---- Reading grammar.json -----------------------------------------------------
+
+/// Read a grammar and drop the rules it never uses.
+pub fn parse_grammar(text: str) -> Grammar fails { GenError } {
+    let d = ts.json.parse(text) catch {
+        ts.json.Bad { at, message } => { fail GenError { message: "grammar.json: $message at byte $at" } }
+    }
+    let g = Grammar.new()
+    let name = d.member(0, "name")
+    let rules = d.member(0, "rules")
+    if !d.is_str(name) { reject("missing field `name`")? }
+    if rules == ts.json.NONE || d.nodes[rules].kind != .Object { reject("missing field `rules`")? }
+
+    // The order in which strings are interned shows in the output, so it is upstream's.
+    let c = section(d, "extras")
+    while c != ts.json.NONE {
+        let root = parse_rule(mut g, d, c, false)?
+        if g.rules.nodes[root] == (Rule { kind: .String, a: STR_EMPTY }) { reject("Rules in the `extras` array must not contain empty strings")? }
+        g.extra_roots.push(root)
+        c = d.nodes[c].next
+    }
+    c = section(d, "externals")
+    while c != ts.json.NONE {
+        let root = parse_rule(mut g, d, c, false)?
+        g.externals.push(External { name: 0, kind: .Anonymous, root })
+        c = d.nodes[c].next
+    }
+    c = section(d, "precedences")
+    while c != ts.json.NONE {
+        let list: Vec<u32> = []
+        let e = d.nodes[c].first
+        while e != ts.json.NONE {
+            let kind = d.member(e, "type")
+            let is_symbol = d.is_str(kind) && d.text(kind) == "SYMBOL"
+            if !is_symbol && !(d.is_str(kind) && d.text(kind) == "STRING") { reject("Invalid rule in precedences array. Only strings and symbols are allowed")? }
+            let value = string_member(d, e, if is_symbol { "name" } else { "value" })?
+            list.push((g.rules.strs.intern(value) << 1u32) | (if is_symbol { 1u32 } else { 0u32 }))
+            e = d.nodes[e].next
+        }
+        g.orderings.push(move list)
+        c = d.nodes[c].next
+    }
+    c = d.nodes[rules].first
+    while c != ts.json.NONE {
+        let id = g.rules.strs.intern(d.strings[d.nodes[c].key])
+        let root = parse_rule(mut g, d, c, false)?
+        g.variables.push(Variable { name: id, root })
+        c = d.nodes[c].next
+    }
+    if g.variables.len() == 0 { reject("The grammar has no rules")? }
+    c = section(d, "reserved")
+    while c != ts.json.NONE {
+        if d.nodes[c].kind != .Array { reject("Reserved word sets must be arrays")? }
+        let set = ReservedSet { name: g.rules.strs.intern(d.strings[d.nodes[c].key]), roots: [] }
+        let e = d.nodes[c].first
+        while e != ts.json.NONE {
+            set.roots.push(parse_rule(mut g, d, e, false)?)
+            e = d.nodes[e].next
+        }
+        g.reserved.push(move set)
+        c = d.nodes[c].next
+    }
+    g.supertypes = intern_list(mut g, d, section(d, "supertypes"))?
+    c = section(d, "conflicts")
+    while c != ts.json.NONE {
+        let list = intern_list(mut g, d, d.nodes[c].first)?
+        g.conflicts.push(move list)
+        c = d.nodes[c].next
+    }
+    g.inline = intern_list(mut g, d, section(d, "inline"))?
+    let word = d.member(0, "word")
+    if d.is_str(word) { g.word = g.rules.strs.intern(d.text(word).to_owned()) }
+    g.name = g.rules.strs.intern(d.text(name).to_owned())
+    drop_unused(mut g)
+    g
+}
+
+/// The first item of a top-level list or object, or `NONE`.
+priv fn section(d: ts.json.Doc, name: str) -> u32 {
+    let id = d.member(0, name)
+    if id == ts.json.NONE { return id }
+    d.nodes[id].first
+}
+
+priv fn intern_list(mut g: Grammar, d: ts.json.Doc, first: u32) -> Vec<u32> fails { GenError } {
+    let out: Vec<u32> = []
+    let c = first
+    while c != ts.json.NONE {
+        if !d.is_str(c) { reject("expected a rule name")? }
+        out.push(g.rules.strs.intern(d.text(c).to_owned()))
+        c = d.nodes[c].next
+    }
+    out
+}
+
+priv fn string_member(d: ts.json.Doc, id: u32, name: str) -> str fails { GenError } {
+    let m = d.member(id, name)
+    if !d.is_str(m) { fail GenError { message: "missing field `$name`" } }
+    d.text(m).to_owned()
+}
+
+/// The precedence in `value`, whose name is interned only after the rule's content.
+priv fn read_prec(mut g: Grammar, d: ts.json.Doc, id: u32) -> Prec fails { GenError } {
+    let v = d.member(id, "value")
+    if d.is_str(v) { return Prec { tag: PREC_NAME, val: g.rules.strs.intern(d.text(v).to_owned()).to_i32() } }
+    Prec { tag: PREC_INT, val: read_int(d, v)? }
+}
+
+priv fn read_int(d: ts.json.Doc, v: u32) -> i32 fails { GenError } {
+    if v == ts.json.NONE || d.nodes[v].kind != .Int { reject("a precedence must be an integer or a name")? }
+    let n = d.nodes[v].num
+    if n > 0x7FFF_FFFF || n < -0x8000_0000 { reject("a precedence must fit in 32 bits")? }
+    n.to_i32()
+}
+
+priv fn parse_rule(mut g: Grammar, d: ts.json.Doc, id: u32, in_token: bool) -> u32 fails { GenError } {
+    let type_id = d.member(id, "type")
+    if !d.is_str(type_id) { reject("a rule has no `type`")? }
+    let kind = d.text(type_id).to_owned()
+    if kind == "BLANK" { return g.rules.add(.Blank, 0, 0) }
+    if kind == "EOF" { return g.rules.add(.Eof, 0, 0) }
+    if kind == "STRING" {
+        let s = g.rules.strs.intern(string_member(d, id, "value")?)
+        return g.rules.add(.String, s, 0)
+    }
+    if kind == "PATTERN" {
+        let value = string_member(d, id, "value")?
+        let flags = ""
+        let f = d.member(id, "flags")
+        if d.is_str(f) {
+            for c in d.text(f).chars() {
+                if c == 'i' {
+                    flags.push("i")
+                } else if c != 'u' && c != 'v' {
+                    let flag = ""
+                    flag.push_scalar(c)
+                    g.warnings.push("unsupported regex flag `$flag` in pattern `$value`")
+                }
+            }
+        }
+        let v = g.rules.strs.intern(value)
+        let w = g.rules.strs.intern(flags)
+        return g.rules.add(.Pattern, v, w)
+    }
+    if kind == "SYMBOL" {
+        let name = string_member(d, id, "name")?
+        if in_token { reject("Grammar Error: Unexpected rule `$name` in `token()` call")? }
+        let s = g.rules.strs.intern(name)
+        return g.rules.add(.NamedSymbol, s, 0)
+    }
+    if kind == "CHOICE" || kind == "SEQ" {
+        let m = d.member(id, "members")
+        if m == ts.json.NONE { reject("missing field `members`")? }
+        let ids: Vec<u32> = []
+        let c = d.nodes[m].first
+        while c != ts.json.NONE {
+            ids.push(parse_rule(mut g, d, c, in_token)?)
+            c = d.nodes[c].next
+        }
+        return if kind == "SEQ" { g.rules.add_list(.Seq, ids) } else { g.rules.choice(ids) }
+    }
+    let content_id = d.member(id, "content")
+    if content_id == ts.json.NONE { reject("unknown rule type `$kind`, or its `content` is missing")? }
+    let token = kind == "TOKEN" || kind == "IMMEDIATE_TOKEN"
+    let content = parse_rule(mut g, d, content_id, in_token || token)?
+    match kind {
+        "ALIAS" => {
+            let value = g.rules.strs.intern(string_member(d, id, "value")?)
+            let n = d.member(id, "named")
+            let alias = alias_new(value, n != ts.json.NONE && d.nodes[n].num == 1)
+            g.rules.with_params(content) { mut q => q.alias = alias }
+        }
+        "FIELD" => {
+            let name = g.rules.strs.intern(string_member(d, id, "name")?)
+            g.rules.with_params(content) { mut q => q.field = name }
+        }
+        "REPEAT" => {
+            let repeat = g.rules.add(.Repeat, content, 0)
+            let blank = g.rules.add(.Blank, 0, 0)
+            g.rules.choice([repeat, blank])
+        }
+        "REPEAT1" => g.rules.add(.Repeat, content, 0)
+        "PREC" | "PREC_LEFT" | "PREC_RIGHT" => {
+            let prec = read_prec(mut g, d, id)?
+            let assoc: u8 = if kind == "PREC_LEFT" { ASSOC_LEFT } else if kind == "PREC_RIGHT" { ASSOC_RIGHT } else { ASSOC_NONE }
+            g.rules.with_params(content) { mut q =>
+                q.prec = prec
+                if assoc != ASSOC_NONE { q.assoc = assoc }
+            }
+        }
+        "PREC_DYNAMIC" => {
+            let n = read_int(d, d.member(id, "value"))?
+            g.rules.with_params(content) { mut q => q.dynamic = n }
+        }
+        "RESERVED" => {
+            let context = g.rules.strs.intern(string_member(d, id, "context_name")?)
+            g.rules.add(.Reserved, content, context)
+        }
+        "TOKEN" => g.rules.with_params(content) { mut q => q.is_token = true }
+        "IMMEDIATE_TOKEN" => g.rules.with_params(content) { mut q =>
+            q.is_token = true
+            q.is_main = true
+        }
+        _ => { fail GenError { message: "unknown rule type `$kind`" } }
+    }
+}
+
+/// Drop variables that nothing reachable refers to, and whatever mentions them.
+priv fn drop_unused(mut g: Grammar) {
+    let stack: Vec<u32> = [g.variables[0].name]
+    if g.word != SYM_NONE { stack.push(g.word) }
+    // Naming a rule directly in `extras` is a use of it, but an external is the rule itself.
+    for r in g.extra_roots { g.rules.collect_names(r, false, mut stack) }
+    for e in g.externals { g.rules.collect_names(e.root, true, mut stack) }
+    for set in g.reserved {
+        for r in set.roots { g.rules.collect_names(r, false, mut stack) }
+    }
+    let roots: Map<u32, u32> = Map.new()
+    for v in g.variables { roots.insert(v.name, v.root) }
+    let used: Set<u32> = Set.new()
+    while stack.len() > 0 {
+        let name = stack[stack.len() - 1]
+        stack.truncate(stack.len() - 1)
+        if !used.insert(name) { continue }
+        if roots.lookup(name) is .Some(root) { g.rules.collect_names(root, false, mut stack) }
+    }
+
+    let kept: Vec<Variable> = []
+    let dropped: Vec<u32> = []
+    for v in g.variables {
+        if used.contains(v.name) {
+            kept.push(v)
+        } else {
+            dropped.push(v.name)
+        }
+    }
+    for v in kept {
+        let is_extra = false
+        for r in g.extra_roots {
+            if g.rules.references(r, v.name, false) { is_extra = true }
+        }
+        if is_extra && root_matches_empty(g, v.root) {
+            let name = g.text(v.name)
+            g.warnings.push("named extra rule `$name` matches the empty string. inline this to avoid infinite loops while parsing.")
+        }
+    }
+    g.variables = move kept
+    if dropped.len() == 0 { return }
+
+    let conflicts: Vec<Vec<u32>> = []
+    for c in g.conflicts {
+        if !mentions(c, dropped) { conflicts.push(c.clone()) }
+    }
+    g.conflicts = move conflicts
+    g.supertypes = without(g.supertypes, dropped)
+    g.inline = without(g.inline, dropped)
+    let extras: Vec<u32> = []
+    for r in g.extra_roots {
+        if !references_any(g, r, dropped, true) { extras.push(r) }
+    }
+    g.extra_roots = move extras
+    let externals: Vec<External> = []
+    for e in g.externals {
+        if !references_any(g, e.root, dropped, true) { externals.push(e) }
+    }
+    g.externals = move externals
+    let orderings: Vec<Vec<u32>> = []
+    for o in g.orderings {
+        let keep = true
+        for e in o {
+            if e & 1 == 1 && has(dropped, e >> 1u32) { keep = false }
+        }
+        if keep { orderings.push(o.clone()) }
+    }
+    g.orderings = move orderings
+    // An emptied set keeps its name, which rules may use to mean "nothing is reserved".
+    for i in 0..g.reserved.len() {
+        let roots: Vec<u32> = []
+        for r in g.reserved[i].roots {
+            if !references_any(g, r, dropped, false) { roots.push(r) }
+        }
+        g.reserved[i].roots = move roots
+    }
+}
+
+priv fn mentions(list: Vec<u32>, names: Vec<u32>) -> bool {
+    for x in list {
+        if has(names, x) { return true }
+    }
+    false
+}
+
+priv fn without(list: Vec<u32>, names: Vec<u32>) -> Vec<u32> {
+    let out: Vec<u32> = []
+    for x in list {
+        if !has(names, x) { out.push(x) }
+    }
+    out
+}
+
+priv fn references_any(g: Grammar, rule: u32, names: Vec<u32>, external: bool) -> bool {
+    for n in names {
+        if g.rules.references(rule, n, external) { return true }
+    }
+    false
+}
+
+priv fn root_matches_empty(g: Grammar, root: u32) -> bool {
+    let rule = g.rules.nodes[root]
+    if rule.kind == .Metadata { rule = g.rules.nodes[rule.a] }
+    if rule.kind == .String { return rule.a == STR_EMPTY }
+    if rule.kind != .Pattern { return false }
+    let id: u32 = 0
+    let re = regex_parse(ascii_shorthands(g.text(rule.a)), false, CaseFold.new(), mut id) catch { GenError { .. } => { return false } }
+    re.matches_empty(id)
+}

@@ -1,0 +1,238 @@
+namespace ts.rt
+
+/// The symbol of nodes that hold what could not be parsed.
+pub const SYM_ERROR: u32 = 0xFFFF
+/// Skipped nodes and tokens, while parsing.
+const SYM_ERROR_REPEAT: u32 = 0xFFFE
+/// The end of the text.
+const SYM_END: u32 = 0
+
+/// No node, state or the like.
+pub const NONE: u32 = 0xFFFF_FFFF
+
+/// While parsing in this state, tokens are skipped.
+const ERROR_STATE: u32 = 0
+const START_STATE: u32 = 1
+
+@derive(Copy, Eq)
+pub enum Act { Shift, ShiftExtra, Reduce, Accept, Recover }
+
+@derive(Copy)
+pub struct Action {
+    pub kind: Act
+    /// Only there for a repetition: reducing it is just as good.
+    pub is_repetition: bool
+    /// The state to go to, or the symbol to make.
+    pub to: u32
+    pub count: u32
+    pub dynamic: i32
+    pub production: u32
+}
+
+@derive(Copy)
+pub struct SymbolInfo {
+    pub visible: bool
+    pub named: bool
+    pub supertype: bool
+    /// The one that stands for all symbols that look the same.
+    pub public: u32
+}
+
+@derive(Copy, Eq)
+pub struct FieldEntry {
+    pub field: u32
+    /// Which child, not counting extras.
+    pub child: u32
+    /// The field is on a child of the child.
+    pub inherited: bool
+}
+
+/// Characters `first..=last` lead to `next`.
+@derive(Copy)
+pub struct CharRange {
+    pub first: u32
+    pub last: u32
+    pub next: u32
+}
+
+/// A lexer. Transitions are `state << 1 | is_separator`, or `NONE`.
+pub struct LexTable {
+    /// The token that ends in a state, or `NONE`.
+    pub accept: Vec<u32> = []
+    /// Where the end of the text leads, and bytes that are not UTF-8.
+    pub at_end: Vec<u32> = []
+    pub on_invalid: Vec<u32> = []
+    /// 128 for each state.
+    pub ascii: Vec<u32> = []
+    /// The other characters: `ranges[starts[s]..starts[s + 1]]`, in order.
+    pub starts: Vec<u32> = [0]
+    pub ranges: Vec<CharRange> = []
+}
+
+/// All that is needed to parse a language.
+///
+/// Symbols are numbered as in the generated C parser: the end of the text, the other tokens,
+/// the other symbols, and then names that are only used as aliases.
+pub struct Language {
+    pub name: str = ""
+    /// By symbol.
+    pub names: Vec<str> = []
+    pub infos: Vec<SymbolInfo> = []
+    /// The public symbols of all that a symbol is called somewhere.
+    pub all_names: Vec<Vec<u32>> = []
+    /// How many symbols there are without aliases, and how many of them are tokens.
+    pub symbol_count: u32 = 0
+    pub token_count: u32 = 0
+    /// The token that keywords are taken from, or 0.
+    pub word: u32 = 0
+    /// Field names. The first is empty.
+    pub fields: Vec<str> = [""]
+    /// For each supertype, the symbols that it covers.
+    pub supertypes: Vec<(u32, Vec<u32>)> = []
+
+    /// By production: what its children are called, or 0. The first has none.
+    pub aliases: Vec<Vec<u32>> = []
+    /// By production, ordered by field.
+    pub field_maps: Vec<Vec<FieldEntry>> = []
+
+    /// `actions[action_starts[k]..action_starts[k + 1]]` is action list `k`. List 0 is empty.
+    pub action_starts: Vec<u32> = []
+    pub actions: Vec<Action> = []
+    /// By list: a token may be used again, though it was lexed in another state.
+    pub reusable: Vec<bool> = []
+
+    /// What the first states do, by state and symbol: an action list, or for a non-terminal a
+    /// state.
+    pub large_states: u32 = 0
+    pub dense: Vec<u32> = []
+    /// The same for the others: `columns[starts[s]..starts[s + 1]]` are symbols, in order.
+    pub starts: Vec<u32> = [0]
+    pub columns: Vec<u16> = []
+    pub cells: Vec<u32> = []
+    /// The same symbols, in the order in which the C parser has them.
+    pub scan: Vec<u16> = []
+
+    /// By state. The lexer state is `NONE` if no token can follow.
+    pub lex_states: Vec<u32> = []
+    pub reserved_ids: Vec<u32> = []
+    /// Whether no state before it had the same items.
+    pub primary: Vec<bool> = []
+    /// Sets of words that are not identifiers.
+    pub reserved: Vec<Vec<u32>> = []
+    pub lexer: LexTable
+    pub keywords: LexTable
+}
+
+pub fn Language.state_count(l: Language) -> u32 { l.lex_states.len().to_u32() }
+
+/// The table's entry for a state and a symbol, or 0.
+fn Language.cell(l: Language, state: u32, sym: u32) -> u32 {
+    if state < l.large_states { return l.dense[state.to_u64() * l.symbol_count.to_u64() + sym.to_u64()] }
+    let k = state - l.large_states
+    let low = l.starts[k]
+    let high = l.starts[k + 1]
+    while low < high {
+        let mid = low + (high - low) / 2
+        let c: u32 = l.columns[mid].to_u32()
+        if c == sym { return l.cells[mid] }
+        if c < sym { low = mid + 1 } else { high = mid }
+    }
+    0
+}
+
+/// The action list for a token.
+fn Language.list(l: Language, state: u32, sym: u32) -> u32 { if sym >= SYM_ERROR_REPEAT { 0 } else { l.cell(state, sym) } }
+
+fn Language.list_len(l: Language, list: u32) -> u32 { l.action_starts[list + 1] - l.action_starts[list] }
+
+/// The tokens a state has actions for, in the order of the C parser.
+fn Language.lookaheads(l: Language, state: u32) -> Vec<u32> { l.symbols_after(state, l.token_count) }
+
+/// The symbols that can follow in a state, in the order of the C parser, up to a limit.
+fn Language.symbols_after(l: Language, state: u32, limit: u32) -> Vec<u32> {
+    let out: Vec<u32> = []
+    if state < l.large_states {
+        for s in 0..limit {
+            if l.cell(state, s) != 0 { out.push(s) }
+        }
+        return out
+    }
+    let k = state - l.large_states
+    for i in l.starts[k]..l.starts[k + 1] {
+        let c: u32 = l.scan[i].to_u32()
+        if c < limit { out.push(c) }
+    }
+    out
+}
+
+/// The state after a symbol, or 0.
+pub fn Language.next_state(l: Language, state: u32, sym: u32) -> u32 {
+    if sym >= l.symbol_count || state >= l.state_count() { return 0 }
+    let c = l.cell(state, sym)
+    if sym >= l.token_count { return c }
+    let end = l.action_starts[c + 1]
+    if end == l.action_starts[c] { return 0 }
+    let a = l.actions[end - 1]
+    match a.kind {
+        .Shift => a.to
+        .ShiftExtra => state
+        _ => 0
+    }
+}
+
+fn Language.has_reduction(l: Language, state: u32, sym: u32) -> bool {
+    let list = l.list(state, sym)
+    l.list_len(list) > 0 && l.actions[l.action_starts[list]].kind == .Reduce
+}
+
+fn Language.is_reserved(l: Language, state: u32, sym: u32) -> bool {
+    let id = l.reserved_ids[state]
+    if id == 0 { return false }
+    for s in l.reserved[id] {
+        if s == sym { return true }
+    }
+    false
+}
+
+pub fn Language.info(l: Language, sym: u32) -> SymbolInfo {
+    if sym == SYM_ERROR { return SymbolInfo { visible: true, named: true, supertype: false, public: SYM_ERROR } }
+    if sym == SYM_ERROR_REPEAT { return SymbolInfo { visible: false, named: false, supertype: false, public: sym } }
+    l.infos[sym]
+}
+
+pub fn Language.symbol_name(l: Language, sym: u32) -> str {
+    if sym == SYM_ERROR { return "ERROR" }
+    if sym == SYM_ERROR_REPEAT { return "_ERROR" }
+    l.names[sym].clone()
+}
+
+/// What a production calls its `child`th child, or 0. Extras do not count.
+fn Language.alias(l: Language, production: u32, child: u32) -> u32 {
+    if production == 0 || child >= l.aliases[production].len() { 0 } else { l.aliases[production][child] }
+}
+
+/// The field a production puts its `child`th child in, or 0.
+fn Language.field_of(l: Language, production: u32, child: u32) -> u32 {
+    for f in l.field_maps[production] {
+        if !f.inherited && f.child == child { return f.field }
+    }
+    0
+}
+
+/// The public symbol with a name, or 0.
+pub fn Language.symbol_named(l: Language, name: str, named: bool) -> u32 {
+    if named && name == "ERROR" { return SYM_ERROR }
+    for i in 0..l.names.len() {
+        let s = l.infos[i]
+        if (s.visible || s.supertype) && s.named == named && l.names[i] == name { return s.public }
+    }
+    0
+}
+
+/// The field with a name, or 0.
+pub fn Language.field_named(l: Language, name: str) -> u32 {
+    for i in 1..l.fields.len() {
+        if l.fields[i] == name { return i.to_u32() }
+    }
+    0
+}

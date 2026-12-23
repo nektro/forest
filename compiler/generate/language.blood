@@ -1,0 +1,225 @@
+namespace ts.gen
+
+/// Make a language that can parse from its `grammar.json`, and tell what is suspicious about it.
+pub fn load_language(json: str) -> (ts.rt.Language, Vec<str>) fails { GenError } {
+    let g = parse_grammar(json)?
+    prepare_grammar(mut g)?
+    let infos = variable_infos(g)?
+    let t = build_tables(mut g, infos)?
+    let l = language_of(g, t, infos)?
+    (l, std.mem.replace(mut g.warnings, []))
+}
+
+/// The tables as the runtime wants them. All numbers are the same as in the C parser.
+pub fn language_of(g: Grammar, t: Tables, infos: Vec<VariableInfo>) -> ts.rt.Language fails { GenError } {
+    let r = named_renderer(g, t, infos)
+    let rank = symbol_ranks(r, t.parse)
+    let l = ts.rt.Language { name: g.text(g.name), lexer: ts.rt.LexTable {}, keywords: ts.rt.LexTable {} }
+    if g.externals.len() > 0 { reject("Grammars with external scanners can be generated, but not run.")? }
+
+    l.symbol_count = t.parse.symbols.len().to_u32()
+    l.token_count = count_tokens(g, t.parse).to_u32()
+    if g.word != SYM_NONE { l.word = rank[t.parse.sets.slot(g.word)] }
+    for s in t.parse.symbols {
+        let alias = g.default_aliases.lookup(s) ?? 0
+        let kind = if alias != 0 { alias_kind(alias) } else { g.sym_var_kind(s) }
+        l.names.push(g.text(if alias != 0 { alias_value(alias) } else { g.sym_name_id(s) }))
+        l.infos.push(ts.rt.SymbolInfo {
+            visible: kind.is_visible(), named: kind == .Named || kind == .Hidden, supertype: kind == .Hidden && has(g.supertypes, s)
+            public: rank[t.parse.sets.slot(r.public[t.parse.sets.slot(s)])]
+        })
+    }
+    for a in r.own_aliases {
+        let public = l.names.len().to_u32()
+        l.names.push(g.text(alias_value(a)))
+        l.infos.push(ts.rt.SymbolInfo { visible: true, named: alias_named(a), supertype: false, public })
+    }
+    // Aliases go by their C names, since they can be names of symbols.
+    let numbers: Map<str, u32> = Map.new()
+    for i in 0..r.own_aliases.len() { numbers.insert(r.alias_id(r.own_aliases[i]), l.symbol_count + i.to_u32()) }
+    for s in t.parse.symbols { numbers.insert(r.ids[t.parse.sets.slot(s)].clone(), rank[t.parse.sets.slot(s)]) }
+
+    let others = other_names(r, g, t.parse)
+    for s in t.parse.symbols {
+        let names: Vec<u32> = [l.infos[rank[t.parse.sets.slot(s)]].public]
+        if is_non_terminal(s) && sym_index(s) < others.len() {
+            for name in others[sym_index(s)] { names.push(numbers.lookup(name) ?? 0) }
+        }
+        l.all_names.push(move names)
+    }
+
+    for f in r.fields { l.fields.push(g.text(f)) }
+    for s in r.supertypes {
+        let subtypes: Vec<u32> = []
+        for id in s.subtypes { subtypes.push(numbers.lookup(id) ?? 0) }
+        l.supertypes.push((numbers.lookup(s.id) ?? 0, move subtypes))
+    }
+    for info in t.parse.infos {
+        let aliases: Vec<u32> = []
+        for a in info.aliases { aliases.push(if a == 0 { 0 } else { numbers.lookup(r.alias_id(a)) ?? 0 }) }
+        l.aliases.push(move aliases)
+        let map: Vec<ts.rt.FieldEntry> = []
+        for k in 0..r.fields.len() {
+            for f in info.fields {
+                if f.field == r.fields[k] { map.push(ts.rt.FieldEntry { field: k.to_u32() + 1, child: f.index, inherited: f.inherited }) }
+            }
+        }
+        l.field_maps.push(move map)
+    }
+
+    add_states(mut l, r, t.parse, rank)
+    add_lexer(mut l.lexer, t, t.lex.main, rank)
+    add_lexer(mut l.keywords, t, t.lex.keywords, rank)
+    l
+}
+
+priv fn add_states(mut l: ts.rt.Language, r: Renderer, t: ParseTable, rank: Vec<u32>) {
+    let places = Memo.new()
+    let order: Vec<(u32, u32)> = []
+    let next: u32 = 0
+    // Action lists are numbered in the order they are met, and `list_at` has them by place.
+    let list_at = Memo.new()
+    list_at.put(place_of(t, mut places, mut order, mut next, 0).to_u64(), 0)
+
+    l.large_states = r.large_states.to_u32()
+    l.dense = Vec.filled(r.large_states * t.symbols.len(), 0)
+    for i in 0..r.large_states {
+        let base = i * t.symbols.len()
+        for x in t.states[i].gotos { l.dense[base + rank[t.sets.slot(x.sym)].to_u64()] = if x.state == GOTO_EXTRA { i.to_u32() } else { x.state } }
+        let entries = t.states[i].entries.clone()
+        entries.sort_by { a, b => rank[t.sets.slot(a.sym)].cmp(rank[t.sets.slot(b.sym)]) }
+        for e in entries {
+            let place = place_of(t, mut places, mut order, mut next, e.list)
+            if list_at.get(place.to_u64()) == NONE32 { list_at.put(place.to_u64(), order.len().to_u32() - 1) }
+            l.dense[base + rank[t.sets.slot(e.sym)].to_u64()] = list_at.get(place.to_u64())
+        }
+    }
+    for i in r.large_states..t.states.len() {
+        // `column << 32 | value`
+        let row: Vec<u64> = []
+        let known = order.len()
+        let groups = small_state_groups(t, i, rank, mut places, mut order, mut next)
+        for k in known..order.len() { list_at.put(order[k].0.to_u64(), k.to_u32()) }
+        for x in groups {
+            let value = if x.is_goto { x.value } else { list_at.get(x.value.to_u64()) }
+            for s in x.symbols {
+                let column = rank[t.sets.slot(s)]
+                l.scan.push(column.to_u16())
+                row.push((column.to_u64() << 32u32) | value.to_u64())
+            }
+        }
+        row.sort()
+        for c in row {
+            l.columns.push((c >> 32u32).to_u16())
+            l.cells.push((c & 0xFFFF_FFFF).to_u32())
+        }
+        l.starts.push(l.columns.len().to_u32())
+    }
+
+    for (_, list) in order {
+        l.action_starts.push(l.actions.len().to_u32())
+        l.reusable.push(list & REUSABLE != 0)
+        for id in t.actions.lists[list & ~REUSABLE] {
+            let a = t.actions.actions[id]
+            let kind: ts.rt.Act = match a.kind {
+                .Accept => .Accept
+                .Recover => .Recover
+                .ShiftExtra => .ShiftExtra
+                .Shift => .Shift
+                .Reduce => .Reduce
+            }
+            let to = if a.kind == .Reduce { rank[t.sets.slot(a.to)] } else { a.to }
+            l.actions.push(ts.rt.Action { kind, is_repetition: a.is_repetition, to, count: a.count, dynamic: a.dynamic, production: a.info })
+        }
+    }
+    l.action_starts.push(l.actions.len().to_u32())
+
+    let cores = Memo.new()
+    for i in 0..t.states.len() {
+        let core = t.states[i].core.to_u64()
+        l.primary.push(cores.get(core) == NONE32)
+        cores.put(core, i.to_u32())
+    }
+
+    let set_ids = Memo.new()
+    for i in 0..r.reserved.len() {
+        set_ids.put(r.reserved[i].to_u64(), i.to_u32())
+        let words: Vec<u32> = []
+        for c in t.sets.members(r.reserved[i]) { words.push(rank[c]) }
+        l.reserved.push(move words)
+    }
+    for s in t.states {
+        let ends = s.ends_extra()
+        l.lex_states.push(if ends { ts.rt.NONE } else { s.lex_state })
+        l.reserved_ids.push(if ends || s.reserved == 0 { 0 } else { set_ids.get(s.reserved.to_u64()) })
+    }
+}
+
+/// What the C lexer sees where there is no character: the value 0 at the end of the text, but
+/// also for a NUL, and -1 for bytes that are not UTF-8. Conditions can hold for them by accident.
+@derive(Copy, Eq)
+enum Odd { End, Nul, Invalid }
+
+priv fn add_lexer(mut out: ts.rt.LexTable, t: Tables, states: Vec<LexState>, rank: Vec<u32>) {
+    for s in states {
+        out.accept.push(if s.accept == SYM_NONE { ts.rt.NONE } else { rank[t.parse.sets.slot(s.accept)] })
+        let mapped = mapped_count(s)
+        let base = out.ascii.len()
+        for _ in 0..128 { out.ascii.push(ts.rt.NONE) }
+        let odd: Vec<u32> = [ts.rt.NONE, ts.rt.NONE, ts.rt.NONE]
+        let kinds: [Odd; 3] = [.End, .Nul, .Invalid]
+        let others: Vec<(u32, u32, u32)> = []
+        let done = CharSet.new()
+        for i in 0..s.to.len() {
+            let next = (s.to[i].state << 1u32) | (if s.to[i].in_token { 0u32 } else { 1u32 })
+            for (first, last) in s.chars[i].scalar_ranges() {
+                let c = first
+                while c <= last && c < 128 {
+                    if c > 0 && out.ascii[base + c.to_u64()] == ts.rt.NONE { out.ascii[base + c.to_u64()] = next }
+                    c += 1
+                }
+                if last >= 128 { others.push((if first < 128 { 128 } else { first }, last, next)) }
+            }
+            for k in 0..3 {
+                if odd[k] != ts.rt.NONE { continue }
+                let holds = if i < mapped { kinds[k] != .Invalid && s.chars[i].contains(0) } else { condition_of(t, s.chars[i], done).holds(t, kinds[k]) }
+                if holds { odd[k] = next }
+            }
+            done = done.union(s.chars[i])
+        }
+        out.at_end.push(if s.eof != NONE32 { s.eof << 1u32 } else { odd[0] })
+        out.ascii[base] = odd[1]
+        out.on_invalid.push(odd[2])
+        others.sort_by { a, b => a.0.cmp(b.0) }
+        for (first, last, next) in others { out.ranges.push(ts.rt.CharRange { first, last, next }) }
+        out.starts.push(out.ranges.len().to_u32())
+    }
+}
+
+priv fn Condition.holds(c: Condition, t: Tables, odd: Odd) -> bool {
+    let positive = c.large != NONE32 || !c.asserted.is_empty()
+    if positive {
+        let yes = c.large != NONE32 && odd == .Nul && t.lex.large[c.large].chars.contains(0)
+        if !yes && !c.asserted.is_empty() {
+            yes = if c.asserted.contains(CHAR_END - 1) { excludes(c.asserted.negate().union(CharSet.of(0)), odd) } else { includes(c.asserted, odd) }
+        }
+        if !yes { return false }
+    }
+    c.missing.is_empty() || excludes(c.missing, odd)
+}
+
+/// Whether the condition that the lookahead is in a set holds.
+priv fn includes(chars: CharSet, odd: Odd) -> bool {
+    for (first, last) in chars.scalar_ranges() {
+        if first == 0 && odd != .End && (odd == .Nul || last > 0) { return true }
+    }
+    false
+}
+
+/// Whether the condition that the lookahead is not in a set holds.
+priv fn excludes(chars: CharSet, odd: Odd) -> bool {
+    for (first, last) in chars.scalar_ranges() {
+        if first == 0 && (odd != .Invalid || last > 1) { return false }
+    }
+    true
+}

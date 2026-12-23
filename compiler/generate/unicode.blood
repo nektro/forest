@@ -1,0 +1,199 @@
+namespace ts.gen
+
+struct Digits {
+    text: str
+    at: u64 = 0
+}
+
+/// The next number of a table; `.None` at its end. Line breaks and indentation are skipped.
+priv fn next_number(mut d: Digits) -> Option<u32> {
+    let n: u32 = 0
+    let shift: u32 = 0
+    while d.at < d.text.len() {
+        let c = d.text.byte(d.at)
+        d.at += 1
+        let v: u8 = if c >= 'A' && c <= 'Z' {
+            c - 'A'
+        } else if c >= 'a' && c <= 'z' {
+            c - 'a' + 26
+        } else if c >= '0' && c <= '9' {
+            c - '0' + 52
+        } else if c == '+' {
+            62
+        } else if c == '-' {
+            63
+        } else {
+            continue
+        }
+        n |= (v & 31).to_u32() << shift
+        shift += 5
+        if v & 32 == 0 { return .Some(n) }
+    }
+    .None
+}
+
+/// The text after `name:` on the table line that starts with it.
+priv fn table_entry(table: str, name: str) -> Option<str> {
+    let at: u64 = 0
+    while at < table.len() {
+        let end = at
+        while end < table.len() && table.byte(end) != '\n' { end += 1 }
+        let k = at + name.len()
+        if k < end && table.byte(k) == ':' {
+            let head: view str = table[at..k]
+            if head == name {
+                let rest: view str = table[k + 1..end]
+                return .Some(rest.to_owned())
+            }
+        }
+        at = end + 1
+    }
+    .None
+}
+
+priv fn property_set(table: str, name: str) -> Option<CharSet> {
+    let .Some(data) = table_entry(table, name) else { return .None }
+    let d = Digits { text: data }
+    let s = CharSet.new()
+    let last: u32 = 0
+    while next_number(mut d) is .Some(gap) {
+        let start = last + gap
+        last = start + (next_number(mut d) ?? 0)
+        s.b.push(start)
+        s.b.push(last + 1)
+    }
+    .Some(s)
+}
+
+/// Lowercase ASCII without spaces, `_`, `-`, or a leading "is".
+priv fn normalize_name(name: str) -> str {
+    let out = ""
+    let has_is = name.len() >= 2 && (name.byte(0) | 32) == 'i' && (name.byte(1) | 32) == 's'
+    for i in (if has_is { 2u64 } else { 0u64 })..name.len() {
+        let c = name.byte(i)
+        if c >= 'A' && c <= 'Z' { c += 32 }
+        if c != ' ' && c != '_' && c != '-' && c < 128 { out.push_scalar(c.to_u32()) }
+    }
+    if has_is && out == "c" { return "isc" }
+    out
+}
+
+priv fn category_set(name: str) -> Option<CharSet> {
+    if name == "any" { return .Some(CharSet { b: [0, CHAR_END] }) }
+    if name == "ascii" { return .Some(CharSet { b: [0, 128] }) }
+    if name == "assigned" {
+        let .Some(s) = property_set(UNI_CATEGORIES, "Unassigned") else { return .None }
+        return .Some(s.negate())
+    }
+    let .Some(canon) = table_entry(UNI_CATEGORY_NAMES, name) else { return .None }
+    property_set(UNI_CATEGORIES, canon)
+}
+
+priv fn script_set(table: str, name: str) -> Option<CharSet> {
+    let .Some(canon) = table_entry(UNI_SCRIPT_NAMES, name) else { return .None }
+    property_set(table, canon)
+}
+
+/// What `\p{name}` or `\p{name=value}` stands for.
+pub fn unicode_property(name: str) -> CharSet fails { GenError } {
+    let eq = name.find("=") catch { NotFound { .. } => name.find(":") catch { NotFound { .. } => name.len() } }
+    if eq < name.len() {
+        let prop = normalize_name(name[..eq])
+        let value = normalize_name(name[eq + 1..])
+        let canon = table_entry(UNI_PROPERTY_NAMES, prop) ?? ""
+        let found = if canon == "General_Category" {
+            category_set(value)
+        } else if canon == "Script" {
+            script_set(UNI_SCRIPTS, value)
+        } else if canon == "Script_Extensions" {
+            script_set(UNI_SCRIPT_EXTENSIONS, value)
+        } else {
+            fail GenError { message: "Unicode property not found" }
+        }
+        let .Some(s) = found else { fail GenError { message: "Unicode property value not found" } }
+        return s
+    }
+    let norm = normalize_name(name)
+    // These abbreviate a property as well as a category, and the category is what is meant.
+    if norm != "cf" && norm != "sc" && norm != "lc" {
+        if table_entry(UNI_PROPERTY_NAMES, norm) is .Some(canon) {
+            let .Some(s) = property_set(UNI_BOOL, canon) else { fail GenError { message: "Unicode property not found" } }
+            return s
+        }
+    }
+    if category_set(norm) is .Some(s) { return s.clone() }
+    if script_set(UNI_SCRIPTS, norm) is .Some(s) { return s.clone() }
+    fail GenError { message: "Unicode property not found" }
+}
+
+/// The case variants of every character that has some.
+pub struct CaseFold {
+    /// Characters with variants, in order.
+    keys: Vec<u32>
+    /// Where each key's variants start in `others`; one more entry than there are keys.
+    starts: Vec<u32>
+    others: Vec<u32>
+}
+
+pub fn CaseFold.new() -> CaseFold {
+    let f = CaseFold { keys: [], starts: [], others: [] }
+    let d = Digits { text: UNI_CASE_FOLD }
+    let key: u32 = 0
+    while next_number(mut d) is .Some(gap) {
+        key += gap
+        f.keys.push(key)
+        f.starts.push(f.others.len().to_u32())
+        for _ in 0..next_number(mut d) ?? 0 {
+            let delta = next_number(mut d) ?? 0
+            f.others.push(if delta & 1 == 0 { key + (delta >> 1u32) } else { key - (delta >> 1u32) })
+        }
+    }
+    f.starts.push(f.others.len().to_u32())
+    f
+}
+
+/// Add case variants, but keep the long s and the Kelvin sign apart from `s` and `k`.
+/// Unicode folds them together, which no grammar means by an `i` flag.
+pub fn CaseFold.fold(f: CaseFold, s: CharSet) -> CharSet {
+    let exotic = CharSet { b: [0x17F, 0x180, 0x212A, 0x212B] }
+    let asked_for = exotic.intersect(s)
+    let base = s.difference(exotic)
+    let extra: Vec<u32> = []
+    for r in 0..base.b.len() / 2 {
+        let start = base.b[r * 2]
+        let end = base.b[r * 2 + 1]
+        let lo: u64 = 0
+        let hi = f.keys.len()
+        while lo < hi {
+            let mid = (lo + hi) / 2
+            if f.keys[mid] < start { lo = mid + 1 } else { hi = mid }
+        }
+        while lo < f.keys.len() && f.keys[lo] < end {
+            for i in f.starts[lo]..f.starts[lo + 1] { extra.push(f.others[i]) }
+            lo += 1
+        }
+    }
+    extra.sort()
+    let more = CharSet.new()
+    for c in extra {
+        if !more.contains(c) { more.add_range(c, c + 1) }
+    }
+    base.union(more).difference(exotic).union(asked_for)
+}
+
+test "unicode properties" {
+    let letters = unicode_property("L")?
+    assert letters.contains(65) && letters.contains(0xE9) && !letters.contains(48)
+    assert unicode_property("Zs")?.contains(0x3000)
+    assert unicode_property("XID_Start")?.contains(0x3B1)
+    assert unicode_property("Script=Greek")?.contains(0x3B1)
+    assert (try unicode_property("nope")).ok() is .None
+}
+
+test "case folding leaves the long s and the Kelvin sign out" {
+    let f = CaseFold.new()
+    assert f.fold(CharSet.of(115)).b == [83, 84, 115, 116]
+    assert f.fold(CharSet.of(75)).b == [75, 76, 107, 108]
+    assert f.fold(CharSet.of(0x17F)).b == [0x17F, 0x180]
+    assert f.fold(CharSet.of(0x3C3)).b == [0x3A3, 0x3A4, 0x3C2, 0x3C4]
+}

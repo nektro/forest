@@ -1,0 +1,341 @@
+namespace ts.gen
+
+// How tokens relate to each other: whether a lexer that looks for one could be misled by
+// another, and which are ever valid at the same time.
+
+const PREFIX: u8 = 1
+const CONTINUATION: u8 = 2
+const VALID_CONTINUATION: u8 = 4
+const SEPARATORS: u8 = 8
+const SAME_STRING: u8 = 16
+const OTHER_STRING: u8 = 32
+
+const CONFLICT: u8 = 28
+const OVERLAP: u8 = 27
+
+pub struct TokenFacts {
+    n: u64
+    /// Words per row of the bit matrices.
+    pub width: u64
+    /// `status[i * n + j]` tells how token `i` can get in the way of token `j`.
+    status: Vec<u8>
+    /// Pairs that are both valid in some state, and in some state without the word token.
+    pub together: Vec<u64>
+    without_word: Vec<u64>
+    /// Rows by token: which others it conflicts with.
+    pub conflicts: Vec<u64>
+    /// Which others cannot be looked for together with it, unless some state does so anyway.
+    pub apart: Vec<u64>
+    /// Which others overlap with it.
+    pub overlapped_by: Vec<u64>
+}
+
+pub fn TokenFacts.new(g: Grammar, x: ItemSets, states: Vec<ParseState>) -> TokenFacts {
+    let n = g.tokens.len()
+    let width = x.sets.width
+    let f = TokenFacts {
+        n
+        width
+        status: Vec.filled(n * n, 0)
+        together: Vec.filled(n * width, 0)
+        without_word: Vec.filled(n * width, 0)
+        conflicts: Vec.filled(n * width, 0)
+        apart: Vec.filled(n * width, 0)
+        overlapped_by: Vec.filled(n * width, 0)
+    }
+    note_together(mut f, g, x, states)
+    let following = following_chars(g, following_tokens(g, x))
+    let owners: Vec<u32> = []
+    for i in 0..g.nfa.states.len() { owners.push(g.token_of_state(i.to_u32())) }
+    let walker = PairWalker { transitions: Map.new() }
+    for i in 0..n {
+        for j in 0..i { compare_tokens(mut f, mut walker, g, following, owners, i.to_u32(), j.to_u32()) }
+    }
+    for i in 0..n {
+        for j in 0..n {
+            let bit = 1u64 << (j & 63)
+            let at = i * width + j / 64
+            let s = f.status[i * n + j]
+            let back = f.status[j * n + i]
+            if s & CONFLICT != 0 { f.conflicts[at] |= bit }
+            if s & (CONFLICT | PREFIX) != 0 { f.apart[at] |= bit }
+            if (s | back) & OVERLAP != 0 && f.together[at] & bit == 0 { f.apart[at] |= bit }
+            if back & OVERLAP != 0 { f.overlapped_by[at] |= bit }
+        }
+    }
+    f
+}
+
+pub fn TokenFacts.are_together(f: TokenFacts, i: u64, j: u64) -> bool { (f.together[i * f.width + j / 64] >> (j & 63)) & 1 == 1 }
+
+priv fn TokenFacts.has(f: TokenFacts, i: u64, j: u64, any: u8) -> bool { f.status[i * f.n + j] & any != 0 }
+
+/// The state's terminals, externals and end markers as a row of a lookahead set.
+pub fn entry_row(sets: SetPool, state: ParseState) -> Vec<u64> {
+    let row = sets.blank()
+    for e in state.entries { set_bit(mut row, sets.column(e.sym)) }
+    row
+}
+
+priv fn note_together(mut f: TokenFacts, g: Grammar, x: ItemSets, states: Vec<ParseState>) {
+    let seen = SetPool.new(x.sets.terminals.to_u64(), x.sets.externals.to_u64())
+    for s in states {
+        let before = seen.words.len()
+        let row = entry_row(x.sets, s)
+        let _ = seen.intern(row)
+        if seen.words.len() == before { continue }
+        let has_word = g.word != SYM_NONE && test_bit(row, x.sets.column(g.word))
+        let members: Vec<u32> = []
+        push_bits(row, 0, mut members)
+        for t in members {
+            if t >= x.sets.terminals { break }
+            let at = t.to_u64() * f.width
+            for w in 0..f.width {
+                f.together[at + w] |= row[w]
+                if !has_word { f.without_word[at + w] |= row[w] }
+            }
+        }
+    }
+}
+
+/// The tokens that can come right after each token, as rows.
+priv fn following_tokens(g: Grammar, x: ItemSets) -> Vec<Vec<u64>> {
+    let out: Vec<Vec<u64>> = []
+    for _ in g.tokens { out.push(x.sets.blank()) }
+    let reserved: Vec<Vec<u64>> = []
+    for r in g.reserved {
+        let row = x.sets.blank()
+        for s in r.symbols { set_bit(mut row, x.sets.column(s)) }
+        reserved.push(move row)
+    }
+    for p in g.prods {
+        for i in p.start + 1..p.start + p.len {
+            let slot = x.sets.slot(g.steps[i].sym)
+            let right = x.sets.row(x.first[slot])
+            let set = x.first_reserved[slot]
+            if set < reserved.len() {
+                for w in 0..x.sets.width { right[w] |= reserved[set][w] }
+            }
+            for t in x.sets.members(x.last[x.sets.slot(g.steps[i - 1].sym)]) {
+                if t >= x.sets.terminals { break }
+                for w in 0..x.sets.width { out[t][w] |= right[w] }
+            }
+        }
+    }
+    for s in g.extras {
+        if !is_terminal(s) { continue }
+        for i in 0..out.len() { set_bit(mut out[i], sym_index(s)) }
+        for i in 0..g.tokens.len() { set_bit(mut out[sym_index(s)], i.to_u32()) }
+    }
+    out
+}
+
+/// The characters that the tokens after each token can start with.
+priv fn following_chars(g: Grammar, following: Vec<Vec<u64>>) -> Vec<CharSet> {
+    let starts: Vec<CharSet> = []
+    for t in g.tokens {
+        let all = CharSet.new()
+        for id in g.nfa.closure([t.start_state]) {
+            let s = g.nfa.states[id]
+            if s.kind == .Advance { all = all.union(g.nfa.sets[s.set]) }
+        }
+        starts.push(move all)
+    }
+    let out: Vec<CharSet> = []
+    for row in following {
+        let all = CharSet.new()
+        let members: Vec<u32> = []
+        push_bits(row, 0, mut members)
+        for t in members {
+            if t < g.tokens.len() { all = all.union(starts[t]) }
+        }
+        out.push(move all)
+    }
+    out
+}
+
+// ---- Comparing two tokens --------------------------------------------------------------------------
+
+/// Remembers the closures and transitions of the state sets met so far.
+struct PairWalker {
+    transitions: Map<Vec<u32>, (Vec<u32>, Vec<Transition>)>
+}
+
+/// Whether the token completed with `prec` is preferred to the other one.
+pub fn prefer_token(g: Grammar, prec: i32, token: u32, other_prec: i32, other: u32) -> bool {
+    if prec != other_prec { return prec > other_prec }
+    let a = g.tokens[token].implicit_prec
+    let b = g.tokens[other].implicit_prec
+    if a != b { a > b } else { token < other }
+}
+
+/// Whether reading on is preferred to the token that is already complete.
+pub fn prefer_transition(g: Grammar, t: Transition, done: u32, done_prec: i32, any_sep: bool) -> bool {
+    if t.prec != done_prec { return t.prec > done_prec }
+    if t.is_sep { return false }
+    if !any_sep { return true }
+    for s in t.states {
+        if g.token_of_state(s) == done { return true }
+    }
+    false
+}
+
+/// Follow two tokens through all strings that both could match so far.
+priv fn compare_tokens(mut f: TokenFacts, mut w: PairWalker, g: Grammar, following: Vec<CharSet>, owners: Vec<u32>, i: u32, j: u32) {
+    let of_i: u8 = 0
+    let of_j: u8 = 0
+    let work: Vec<Vec<u32>> = [[g.tokens[i].start_state, g.tokens[j].start_state]]
+    let at: u64 = 0
+    while at < work.len() {
+        let from = work[at].clone()
+        at += 1
+        // If only one of the two is left, it matches a string that the other does not.
+        let owner = owners[from[0]]
+        let single = true
+        for s in from {
+            if owners[s] != owner { single = false }
+        }
+        if single {
+            if owner == i { of_i |= OTHER_STRING } else { of_j |= OTHER_STRING }
+            continue
+        }
+        if !w.transitions.contains(from) {
+            let ids = g.nfa.closure(from)
+            let list = g.nfa.transitions(ids)
+            w.transitions.insert(from.clone(), (ids, list))
+        }
+        let known = w.transitions.index_of_opt(from) ?? 0
+        let entry = w.transitions.values_view()[known]
+        let any_sep = g.nfa.any_separator(entry.0)
+
+        let done = NONE32
+        let done_prec: i32 = 0
+        for id in entry.0 {
+            let s = g.nfa.states[id]
+            if s.kind != .Accept { continue }
+            if any_sep {
+                if s.a == i { of_i |= SEPARATORS } else { of_j |= SEPARATORS }
+            }
+            if done == NONE32 {
+                done = s.a
+                done_prec = s.prec
+                continue
+            }
+            if s.a == done { continue }
+            // Both match this string.
+            if !prefer_token(g, done_prec, done, s.prec, s.a) {
+                done = s.a
+                done_prec = s.prec
+            }
+            if done == i { of_i |= SAME_STRING } else { of_j |= SAME_STRING }
+        }
+
+        for t in entry.1 {
+            if done != NONE32 {
+                let other = NONE32
+                let keeps = false
+                for s in t.states {
+                    if owners[s] == done { keeps = true } else { other = owners[s] }
+                }
+                if other != NONE32 && !keeps {
+                    if prefer_transition(g, t, done, done_prec, any_sep) {
+                        if other == i {
+                            of_i |= CONTINUATION
+                            if t.chars.intersects(following[j]) { of_i |= VALID_CONTINUATION }
+                        } else {
+                            of_j |= CONTINUATION
+                            if t.chars.intersects(following[i]) { of_j |= VALID_CONTINUATION }
+                        }
+                    } else if done == i {
+                        of_i |= PREFIX
+                    } else {
+                        of_j |= PREFIX
+                    }
+                }
+            }
+            let known_set = false
+            for q in work {
+                if q == t.states { known_set = true }
+            }
+            if !known_set { work.push(t.states.clone()) }
+        }
+    }
+    f.status[i.to_u64() * f.n + j.to_u64()] = of_i
+    f.status[j.to_u64() * f.n + i.to_u64()] = of_j
+}
+
+// ---- Keywords and error recovery -----------------------------------------------------------------------
+
+/// The tokens that are best found by looking a matched word up, as a row.
+pub fn find_keywords(f: TokenFacts, g: Grammar, sets: SetPool) -> Vec<u64> fails { GenError } {
+    let out = sets.blank()
+    if g.word == SYM_NONE || !is_terminal(g.word) { return out }
+    let letters = unicode_property("Alphabetic")?.union(CharSet.of(95))
+    let word = sym_index(g.word).to_u64()
+    let candidates: Vec<u64> = []
+    for i in 0..f.n {
+        if !f.has(i, word, SAME_STRING) || f.has(i, word, OTHER_STRING) { continue }
+        let ok = true
+        for id in g.nfa.closure([g.tokens[i].start_state]) {
+            let s = g.nfa.states[id]
+            if s.kind == .Advance && !s.is_sep && !g.nfa.sets[s.set].difference(letters).is_empty() { ok = false }
+        }
+        if ok { candidates.push(i) }
+    }
+    for i in candidates {
+        let ok = true
+        for j in candidates {
+            if j != i && f.has(j, i, SAME_STRING) { ok = false }
+        }
+        if !ok { continue }
+        // Reading a word instead must not clash with tokens that the keyword gets along with.
+        for j in 0..f.n {
+            if std.Vec.contains(candidates, j) || ((f.without_word[i * f.width + j / 64] >> (j & 63)) & 1) == 0 { continue }
+            if f.status[i * f.n + j] != f.status[word * f.n + j] {
+                ok = false
+                break
+            }
+        }
+        if ok { set_bit(mut out, i.to_u32()) }
+    }
+    out
+}
+
+/// Make state 0 accept as many tokens as can be told apart from each other.
+pub fn fill_error_state(mut t: ParseTable, g: Grammar, f: TokenFacts, keywords: Vec<u64>) {
+    let clear: Vec<u64> = []
+    for i in 0..f.n {
+        let ok = true
+        for j in 0..f.n {
+            if j != i && !f.are_together(i, j) && f.has(i, j, VALID_CONTINUATION | SEPARATORS) && !f.has(j, i, SEPARATORS) {
+                ok = false
+                break
+            }
+        }
+        if ok { clear.push(i) }
+    }
+    let recover = t.actions.single(Action { kind: .Recover })
+    for i in 0..f.n {
+        let sym = sym_terminal(i)
+        if !std.Vec.contains(clear, i) && !test_bit(keywords, i.to_u32()) && g.word != sym {
+            let bad = false
+            for j in clear {
+                if !f.are_together(i, j) && f.has(i, j, CONFLICT) { bad = true }
+            }
+            if bad { continue }
+        }
+        if t.states[0].find(sym) == NONE32 { t.states[0].entries.push(Entry { sym, list: recover }) }
+    }
+    for i in 0..g.externals.len() {
+        if g.externals[i].internal == SYM_NONE && t.states[0].find(sym_external(i)) == NONE32 {
+            t.states[0].entries.push(Entry { sym: sym_external(i), list: recover })
+        }
+    }
+    for i in 0..t.states[0].entries.len() {
+        if t.states[0].entries[i].sym == SYM_END {
+            t.states[0].entries[i].list = recover
+            return
+        }
+    }
+    t.states[0].entries.push(Entry { sym: SYM_END, list: recover })
+}

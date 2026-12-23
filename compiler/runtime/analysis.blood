@@ -1,0 +1,463 @@
+namespace ts.rt
+
+// Finding out which patterns can never match, and from which step on one always does, by
+// walking through the parse table.
+
+const MAX_PREDECESSORS: u64 = 256
+const MAX_DEPTH: u64 = 8
+const MAX_ROUNDS: u32 = 256
+
+/// Where a walk is: in which productions, and how far in the pattern.
+@derive(Copy)
+struct Route {
+    /// From the outside in: `child << 48 | symbol << 32 | state << 16 | field << 1 | is_done`.
+    stack: [u64; 8]
+    depth: u64
+    step: u32
+    root: u32
+}
+
+priv fn frame(child: u32, sym: u32, state: u32, field: u32) -> u64 { (child.to_u64() << 48u32) | (sym.to_u64() << 32u32) | (state.to_u64() << 16u32) | (field.to_u64() << 1u32) }
+
+priv fn frame_sym(f: u64) -> u32 { ((f >> 32u32) & 0xFFFF).to_u32() }
+
+priv fn Route.top(w: Route) -> u64 { if w.depth == 0 { 0 } else { w.depth - 1 } }
+
+priv fn Route.has_supertype(w: Route, sym: u32) -> bool {
+    for i in 0..w.depth {
+        if frame_sym(w.stack[i]) == sym { return true }
+    }
+    false
+}
+
+/// How many symbols are in themselves.
+priv fn Route.recursion(w: Route) -> u32 {
+    let n: u32 = 0
+    for i in 0..w.depth {
+        for j in 0..i {
+            if frame_sym(w.stack[j]) == frame_sym(w.stack[i]) {
+                n += 1
+                break
+            }
+        }
+    }
+    n
+}
+
+priv fn Route.cmp(a: Route, b: Route) -> i32 {
+    if a.depth < b.depth { return 1 }
+    for i in 0..a.depth {
+        if i >= b.depth { return -1 }
+        let x = a.stack[i] >> 1u32
+        let y = b.stack[i] >> 1u32
+        if x < y { return -1 }
+        if x > y { return 1 }
+    }
+    if a.step < b.step { -1 } else if a.step > b.step { 1 } else { 0 }
+}
+
+priv fn insert_route(mut v: Vec<Route>, w: Route) {
+    let at: u64 = 0
+    let size = v.len()
+    if size > 0 {
+        while size > 1 {
+            let half = size / 2
+            if v[at + half].cmp(w) <= 0 { at += half }
+            size -= half
+        }
+        let c = v[at].cmp(w)
+        if c == 0 { return }
+        if c < 0 { at += 1 }
+    }
+    insert_at(mut v, at, w)
+}
+
+/// All ways through the productions of a symbol.
+struct Subgraph {
+    /// In which states it can start.
+    starts: Vec<u32> = []
+    /// Ordered: `state << 32 | child << 24 | is_done << 16 | production`.
+    nodes: Vec<u64> = []
+}
+
+priv fn first_not_below(v: Vec<u64>, x: u64) -> u64 {
+    let low: u64 = 0
+    let high = v.len()
+    while low < high {
+        let mid = low + (high - low) / 2
+        if v[mid] < x { low = mid + 1 } else { high = mid }
+    }
+    low
+}
+
+struct Analysis {
+    /// By symbol, one more than its place in `subgraphs`.
+    places: Vec<u32>
+    subgraphs: Vec<Subgraph>
+    symbols: Vec<u32>
+    /// Where each state goes: `moves[starts[s]..starts[s + 1]]`, a symbol and a state. For
+    /// extras it is the same state.
+    starts: Vec<u32>
+    moves: Vec<(u32, u32)>
+
+    walks: Vec<Route>
+    deeper: Vec<Route>
+    final_steps: Vec<u32>
+    finished: Vec<u32>
+    did_abort: bool
+}
+
+priv fn Analysis.find(a: Analysis, sym: u32) -> u32 { if sym >= a.places.len() || a.places[sym] == 0 { NONE } else { a.places[sym] - 1 } }
+
+priv fn Analysis.add_subgraph(mut a: Analysis, sym: u32) {
+    if sym >= a.places.len() || a.places[sym] != 0 { return }
+    a.subgraphs.push(Subgraph {})
+    a.symbols.push(sym)
+    a.places[sym] = a.subgraphs.len().to_u32()
+}
+
+priv fn Analysis.walk_tables(mut a: Analysis, l: Language) {
+    let before: Vec<Vec<u32>> = []
+    for _ in 0..l.state_count() { before.push([]) }
+    a.starts.push(0)
+    for state in 0..l.state_count() {
+        for sym in l.symbols_after(state, l.symbol_count) {
+            let cell = l.cell(state, sym)
+            if sym >= l.token_count {
+                a.moves.push((sym, cell))
+                if state == 0 { continue }
+                if cell != state { add_predecessor(mut before[cell], state) }
+                if !l.primary[state] { continue }
+                for name in l.all_names[sym] {
+                    let g = a.find(name)
+                    if g == NONE { continue }
+                    let n = a.subgraphs[g].starts.len()
+                    if n == 0 || a.subgraphs[g].starts[n - 1] != state { a.subgraphs[g].starts.push(state) }
+                }
+                continue
+            }
+            let end = l.action_starts[cell + 1]
+            for i in l.action_starts[cell]..end {
+                let act = l.actions[i]
+                if i + 1 == end && (act.kind == .Shift || act.kind == .ShiftExtra) { a.moves.push((sym, if act.kind == .Shift { act.to } else { state })) }
+                if state == 0 { continue }
+                if act.kind == .Shift { add_predecessor(mut before[act.to], state) }
+                if act.kind != .Reduce { continue }
+                for name in l.all_names[act.to] {
+                    let g = a.find(name)
+                    if g == NONE { continue }
+                    let n = a.subgraphs[g].nodes.len()
+                    if n == 0 || (a.subgraphs[g].nodes[n - 1] >> 32u32) != state {
+                        a.subgraphs[g].nodes.push((state.to_u64() << 32u32) | (act.count.to_u64() << 24u32) | (1u64 << 16u32) | act.production.to_u64())
+                    }
+                }
+            }
+        }
+        a.starts.push(a.moves.len().to_u32())
+    }
+
+    // Route back from the ends of the productions to their starts.
+    for g in 0..a.subgraphs.len() {
+        if a.subgraphs[g].nodes.len() == 0 {
+            a.places[a.symbols[g]] = 0
+            continue
+        }
+        let next = a.subgraphs[g].nodes.clone()
+        while next.len() > 0 {
+            let node = next[next.len() - 1]
+            next.truncate(next.len() - 1)
+            let child = (node >> 24u32) & 0xFF
+            if child <= 1 { continue }
+            for p in before[node >> 32u32] {
+                let x = (p.to_u64() << 32u32) | ((child - 1) << 24u32) | (node & 0xFFFF)
+                let at = first_not_below(a.subgraphs[g].nodes, x)
+                if at < a.subgraphs[g].nodes.len() && a.subgraphs[g].nodes[at] == x { continue }
+                insert_at(mut a.subgraphs[g].nodes, at, x)
+                next.push(x)
+            }
+        }
+    }
+}
+
+priv fn add_predecessor(mut v: Vec<u32>, state: u32) {
+    if v.len() == 0 || (v.len() < MAX_PREDECESSORS && v[v.len() - 1] != state) { v.push(state) }
+}
+
+priv fn Analysis.start(mut a: Analysis, g: u32, step: u32) {
+    for state in a.subgraphs[g].starts {
+        let w = Route { stack: [0, 0, 0, 0, 0, 0, 0, 0], depth: 1, step, root: a.symbols[g] }
+        w.stack[0] = frame(0, a.symbols[g], state, 0)
+        a.walks.push(w)
+    }
+}
+
+priv fn Analysis.run(mut a: Analysis, q: Query, l: Language) {
+    let limit: u32 = 0
+    let known_steps: u64 = 0
+    a.final_steps.clear()
+    a.finished.clear()
+    let round: u32 = 0
+    let next: Vec<Route> = []
+    while true {
+        if round == MAX_ROUNDS {
+            a.did_abort = true
+            break
+        }
+        round += 1
+        if a.walks.len() == 0 {
+            // Only look at more recursion while there is something new.
+            if a.deeper.len() == 0 || a.final_steps.len() <= known_steps { break }
+            known_steps = a.final_steps.len()
+            limit += 1
+            std.mem.swap(mut a.walks, mut a.deeper)
+            continue
+        }
+        next.clear()
+        for j in 0..a.walks.len() {
+            let w = a.walks[j]
+            if next.len() > 0 {
+                let c = w.cmp(next[next.len() - 1])
+                if c == 0 {
+                    insert_route(mut next, w)
+                    continue
+                }
+                if c > 0 {
+                    // The others are further on, and wait for those behind.
+                    for k in j..a.walks.len() { next.push(a.walks[k]) }
+                    break
+                }
+            }
+            a.go_on(q, l, w, limit, mut next)
+        }
+        std.mem.swap(mut a.walks, mut next)
+    }
+    a.walks.clear()
+    a.deeper.clear()
+}
+
+priv fn Analysis.go_on(mut a: Analysis, q: Query, l: Language, w: Route, limit: u32, mut next: Vec<Route>) {
+    let top = w.stack[w.top()]
+    let state = ((top >> 16u32) & 0xFFFF).to_u32()
+    let parent_field = ((top >> 1u32) & 0x7FFF).to_u32()
+    let child = (top >> 48u32).to_u32()
+    let step = q.steps[w.step]
+    let g = a.find(frame_sym(top))
+    if g == NONE { return }
+
+    for m in a.starts[state]..a.starts[state + 1] {
+        let (sym, after) = a.moves[m]
+        // Extras do not change the state, and are not children.
+        let is_child = sym >= l.token_count || !l.is_extra_in(state, sym)
+        let next_child = if is_child { child + 1 } else { child }
+        let key = (after.to_u64() << 32u32) | (next_child.to_u64() << 24u32)
+        let i = first_not_below(a.subgraphs[g].nodes, key)
+        while i < a.subgraphs[g].nodes.len() {
+            let node = a.subgraphs[g].nodes[i]
+            i += 1
+            if node >> 24u32 != key >> 24u32 { break }
+            let production = (node & 0xFFFF).to_u32()
+            let is_done = (node >> 16u32) & 1
+
+            let alias = l.alias(production, child)
+            let visible = if alias != 0 { alias } else if l.infos[sym].visible { l.infos[sym].public } else { 0 }
+            let field = if parent_field != 0 { parent_field } else { l.field_of(production, child) }
+
+            let n = w
+            let at = n.top()
+            n.stack[at] = frame(next_child, frame_sym(top), after, parent_field) | (top & 1) | is_done
+            let matches = false
+            if step.sym == SYM_ERROR {
+                matches = true
+            } else if visible != 0 {
+                matches = (if step.sym == WILDCARD { !step.is_named || l.info(visible).named } else { step.sym == visible })
+                    && (step.field == 0 || step.field == field) && (step.supertype == 0 || w.has_supertype(step.supertype))
+            } else if sym >= l.token_count {
+                // Go into the hidden node. It takes the place of a parent that ends with it.
+                if n.stack[at] & 1 == 0 {
+                    if n.depth + 1 >= MAX_DEPTH {
+                        a.did_abort = true
+                        continue
+                    }
+                    n.depth += 1
+                    at = n.top()
+                }
+                n.stack[at] = frame(0, sym, state, field)
+                if n.recursion() > limit {
+                    insert_route(mut a.deeper, n)
+                    continue
+                }
+            }
+            while n.depth > 0 && n.stack[n.top()] & 1 != 0 { n.depth -= 1 }
+
+            if matches {
+                n.step += 1
+                while q.steps[n.step].depth != DONE && q.steps[n.step].depth > step.depth { n.step += 1 }
+            } else if after == state {
+                continue
+            }
+            while true {
+                let s = q.steps[n.step]
+                if s.is_pass_through {
+                    n.step += 1
+                    continue
+                }
+                if !s.is_dead_end {
+                    if s.depth != step.depth {
+                        insert_sorted(mut a.finished, w.root)
+                    } else if n.depth == 0 {
+                        insert_sorted(mut a.final_steps, n.step)
+                    } else {
+                        insert_route(mut next, n)
+                    }
+                }
+                if !matches || s.other == NONE || s.other <= n.step { break }
+                n.step = s.other
+            }
+        }
+    }
+}
+
+/// Whether a token that a state goes on with is an extra there.
+priv fn Language.is_extra_in(l: Language, state: u32, sym: u32) -> bool { l.actions[l.action_starts[l.cell(state, sym) + 1] - 1].kind == .ShiftExtra }
+
+/// Where the first step at or after a step is in the text.
+priv fn Query.place_of_step(q: Query, step: u32) -> u32 {
+    for (s, at) in q.places {
+        if s >= step { return at }
+    }
+    q.places[q.places.len() - 1].1
+}
+
+priv fn impossible(at: u32) -> QueryError { QueryError { problem: .Structure, at } }
+
+fn analyze(mut q: Query, l: Language) fails { QueryError } {
+    let rootless: Vec<u32> = []
+    for i in 0..q.entries.len() {
+        if !q.entries[i].is_rooted && q.steps[q.entries[i].step].sym != WILDCARD { rootless.push(i.to_u32()) }
+    }
+
+    let count = q.steps.len().to_u32()
+    let parents: Vec<u32> = []
+    for i in 0..count {
+        let s = q.steps[i]
+        if s.depth == DONE {
+            q.steps[i].parent_guaranteed = true
+            q.steps[i].root_guaranteed = true
+            continue
+        }
+        let has_children = false
+        let has_captures = s.captures[0] != NONE
+        for j in i + 1..count {
+            if q.steps[j].depth == DONE || q.steps[j].depth <= s.depth { break }
+            if q.steps[j].captures[0] != NONE { has_captures = true }
+            if s.sym != WILDCARD {
+                q.steps[j].root_guaranteed = true
+                q.steps[j].parent_guaranteed = true
+            }
+            has_children = true
+        }
+        q.steps[i].has_captures = has_captures
+        if !has_children { continue }
+        if s.sym != WILDCARD {
+            parents.push(i)
+        } else if s.supertype != 0 {
+            for j in i + 1..count {
+                let child = q.steps[j]
+                if child.depth == DONE || child.depth <= s.depth { break }
+                if child.depth != s.depth + 1 || child.sym == WILDCARD || l.is_subtype(s.supertype, child.sym) { continue }
+                if q.places[q.places.len() - 1].0 >= j { fail impossible(q.place_of_step(j)) }
+            }
+        }
+    }
+
+    // Without these there is nothing to find out from the table.
+    if parents.len() > 0 || rootless.len() > 0 {
+        let a = Analysis { places: Vec.filled(l.names.len(), 0), subgraphs: [], symbols: [], starts: [], moves: [], walks: [], deeper: [], final_steps: [], finished: [], did_abort: false }
+        for i in parents { a.add_subgraph(q.steps[i].sym) }
+        for sym in l.token_count..l.symbol_count {
+            if !l.infos[sym].visible { a.add_subgraph(sym) }
+        }
+        a.walk_tables(l)
+        check_parents(mut q, l, mut a, parents)?
+        find_repeats(mut q, l, mut a, rootless)
+    }
+}
+
+priv fn check_parents(mut q: Query, l: Language, mut a: Analysis, parents: Vec<u32>) fails { QueryError } {
+    for parent in parents {
+        let s = q.steps[parent]
+        if s.sym == SYM_ERROR { continue }
+        let g = a.find(s.sym)
+        if g == NONE { fail impossible(q.place_of_step(parent + 1)) }
+        a.start(g, parent + 1)
+        a.did_abort = false
+        a.run(q, l)
+        if a.did_abort {
+            for j in parent + 1..q.steps.len().to_u32() {
+                if q.steps[j].depth <= s.depth || q.steps[j].depth == DONE { break }
+                if !q.steps[j].is_dead_end { q.steps[j].set_fallible() }
+            }
+            continue
+        }
+        // If the pattern can not match, tell which step is the first that can not.
+        if a.finished.len() == 0 {
+            let step = if a.final_steps.len() > 0 { a.final_steps[a.final_steps.len() - 1] } else { parent }
+            fail impossible(q.place_of_step(step))
+        }
+        for j in a.final_steps {
+            if q.steps[j].depth != DONE && q.steps[j].depth > s.depth && !q.steps[j].is_dead_end { q.steps[j].set_fallible() }
+        }
+    }
+
+    // Predicates can refuse a match.
+    for p in 0..q.patterns.len() {
+        let used: Vec<u32> = []
+        for i in q.patterns[p].first_predicate..q.patterns[p].end_predicate {
+            if q.predicates[i] is .Capture(c) { used.push(c) }
+        }
+        if used.len() == 0 { continue }
+        for i in q.patterns[p].first_step..q.patterns[p].end_step {
+            for c in q.steps[i].captures {
+                if used.contains(c) { q.steps[i].root_guaranteed = false }
+            }
+        }
+    }
+
+    // A step is only guaranteed if the steps after it are.
+    let done = false
+    while !done {
+        done = true
+        let i = q.steps.len().to_u32() - 1
+        while i > 0 {
+            let s = q.steps[i]
+            if s.depth != DONE {
+                while !s.root_guaranteed && s.other != NONE && s.other >= i { s = q.steps[s.other] }
+                let before = q.steps[i - 1]
+                if !s.root_guaranteed && !before.is_dead_end && before.depth != DONE && before.root_guaranteed {
+                    q.steps[i - 1].root_guaranteed = false
+                    done = false
+                }
+            }
+            i -= 1
+        }
+    }
+}
+
+priv fn QueryStep.set_fallible(mut s: QueryStep) {
+    s.parent_guaranteed = false
+    s.root_guaranteed = false
+}
+
+/// Find the repetitions that patterns for siblings can match in.
+priv fn find_repeats(mut q: Query, l: Language, mut a: Analysis, rootless: Vec<u32>) {
+    for i in rootless {
+        let e = q.entries[i]
+        for sym in l.token_count..l.symbol_count {
+            let g = a.find(sym)
+            if g != NONE && !l.infos[sym].visible && !l.infos[sym].named { a.start(g, e.step) }
+        }
+        a.run(q, l)
+        if a.finished.len() > 0 { q.patterns[e.pattern].is_non_local = true }
+        for sym in a.finished { insert_sorted(mut q.repeats, sym) }
+    }
+}

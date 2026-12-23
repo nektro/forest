@@ -1,0 +1,185 @@
+namespace ts.corpus
+
+/// One example of a corpus file.
+pub struct Example {
+    pub name: str
+    pub input: str
+    /// The tree it should give, on one line.
+    pub expected: str
+    pub attributes: Vec<str>
+}
+
+/// If a line starts with at least three `c`, how many there are and what comes after them.
+priv fn delimiter(line: str, c: u8) -> Option<(u64, str)> {
+    let n: u64 = 0
+    while n < line.len() && line.byte(n) == c { n += 1 }
+    if n < 3 { return .None }
+    let end = line.len()
+    while end > n && (line.byte(end - 1) == 10 || line.byte(end - 1) == 13) { end -= 1 }
+    .Some((n, line[n..end].clone()))
+}
+
+/// Split a text into lines that still have their line ends.
+priv fn split_lines(text: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let start: u64 = 0
+    for i in 0..text.len() {
+        if text.byte(i) == 10 {
+            out.push(text[start..i + 1].clone())
+            start = i + 1
+        }
+    }
+    if start < text.len() { out.push(text[start..text.len()].clone()) }
+    out
+}
+
+const ATTRIBUTES: [str; 6] = [":skip", ":error", ":fail-fast", ":cst", ":platform", ":language"]
+
+/// Read a corpus file: a header between lines of `===`, the input, a line of `---`, and the tree.
+///
+/// All delimiters of a file can end with the same suffix, so that the inputs can have lines like
+/// them.
+pub fn read(text: str) -> Vec<Example> {
+    let lines = split_lines(text)
+    let suffix = ""
+    for line in lines {
+        if delimiter(line, 61) is .Some(d) {
+            if d.1.len() > 0 {
+                suffix = d.1
+                break
+            }
+        }
+    }
+    let out: Vec<Example> = []
+    let body: u64 = 0
+    let i: u64 = 0
+    while i < lines.len() {
+        let header = read_header(lines, i, suffix)
+        if header is .Some(h) {
+            if out.len() > 0 { read_body(mut out, lines, body, i, suffix) }
+            i = h.1
+            body = i
+            out.push(h.0)
+            continue
+        }
+        i += 1
+    }
+    if out.len() > 0 { read_body(mut out, lines, body, lines.len(), suffix) }
+    out
+}
+
+priv fn read_header(lines: Vec<str>, start: u64, suffix: str) -> Option<(Example, u64)> {
+    if (delimiter(lines[start], 61) ?? (0, "-")).1 != suffix { return .None }
+    let e = Example { name: "", input: "", expected: "", attributes: [] }
+    for i in start + 1..lines.len() {
+        if delimiter(lines[i], 61) is .Some(d) {
+            if d.1 == suffix {
+                e.name = e.name.trim()
+                return .Some((e, i + 1))
+            }
+        }
+        let line = lines[i].trim()
+        // The `===` was a part of an input.
+        if line.len() == 0 && e.attributes.len() == 0 { return .None }
+        let word = line.split("(")[0].clone()
+        let is_attribute = false
+        for a in ATTRIBUTES {
+            if word == a { is_attribute = true }
+        }
+        if is_attribute { e.attributes.push(line) } else if e.attributes.len() == 0 { e.name.push(lines[i]) }
+    }
+    .None
+}
+
+priv fn read_body(mut out: Vec<Example>, lines: Vec<str>, start: u64, end: u64, suffix: str) {
+    // The longest divider, and the last of those.
+    let divider = end
+    let longest: u64 = 0
+    for i in start..end {
+        if delimiter(lines[i], 45) is .Some(d) {
+            if d.1 == suffix && d.0 >= longest {
+                divider = i
+                longest = d.0
+            }
+        }
+    }
+    let last = out.len() - 1
+    if divider == end {
+        out.truncate(last)
+        return
+    }
+    let input = ""
+    for i in start..divider { input.push(lines[i]) }
+    let n = input.len()
+    if n > 0 && input.byte(n - 1) == 10 { n -= 1 }
+    if n > 0 && input.byte(n - 1) == 13 { n -= 1 }
+    out[last].input = input[0..n].clone()
+    let expected = ""
+    for i in divider + 1..end {
+        if !lines[i].trim().starts_with(";") { expected.push(lines[i]) }
+    }
+    out[last].expected = on_one_line(expected)
+}
+
+/// Collapse all white space, and leave it out before a `)`.
+priv fn on_one_line(text: str) -> str {
+    let out = ""
+    let space = false
+    for c in text.chars() {
+        let code: u32 = c
+        if code == 32 || (code >= 9 && code <= 13) {
+            space = out.len() > 0
+            continue
+        }
+        if space && code != 41 { out.push(" ") }
+        space = false
+        out.push_scalar(code)
+    }
+    out
+}
+
+/// Whether a tree is as expected. If the expected one has no fields, they do not matter.
+pub fn matches(actual: str, expected: str) -> bool {
+    actual == expected || (!expected.contains(": (") && without_fields(actual) == expected)
+}
+
+priv fn without_fields(tree: str) -> str {
+    let out = ""
+    let words = tree.split(" ")
+    for i in 0..words.len() {
+        let is_field = words[i].ends_with(":") && i + 1 < words.len() && words[i + 1].starts_with("(") && is_name(words[i])
+        if is_field { continue }
+        if out.len() > 0 { out.push(" ") }
+        out.push(words[i])
+    }
+    out
+}
+
+/// Whether a word is a name with a colon.
+priv fn is_name(word: str) -> bool {
+    for i in 0..word.len() - 1 {
+        let c = word.byte(i)
+        if !((c >= 48 && c <= 57) || (c >= 65 && c <= 90) || c == 95 || (c >= 97 && c <= 122)) { return false }
+    }
+    word.len() > 1
+}
+
+test "reading a corpus file" {
+    let list = read("=====\nThe first\n=====\n\na b c\n\n---\n\n(a\n    (b c) )\n\n====\nThe second\n:error\n====\nd\n---\ne\n----\n; hm\n(d x: (y))\n")
+    assert list.len() == 2
+    assert list[0].name == "The first"
+    assert list[0].input == "\na b c\n"
+    assert list[0].expected == "(a (b c))"
+    assert list[1].attributes == [":error"]
+    assert list[1].input == "d\n---\ne"
+    assert list[1].expected == "(d x: (y))"
+    assert matches("(d x: (y))", "(d (y))")
+    assert !matches("(d x: (y))", "(d z: (y))")
+}
+
+test "delimiters with a suffix" {
+    let list = read("===|||\nOne\n===|||\n===\nno\n===\n---\n---|||\n(a)\n")
+    assert list.len() == 1
+    assert list[0].input == "===\nno\n===\n---"
+    assert list[0].expected == "(a)"
+}

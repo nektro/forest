@@ -1,0 +1,716 @@
+namespace ts.gen
+
+// Token patterns, in the syntax and with the simplifications of Rust's `regex-syntax`. The
+// shape of the simplified tree decides how lexer states are numbered, so it has to match.
+
+@derive(Copy, Eq)
+pub enum HirKind {
+    Empty
+    /// `kids[a..a + b]` are characters.
+    Literal
+    /// `sets[a]`.
+    Class
+    /// Any assertion, which tokens cannot use.
+    Look
+    /// Node `a`, `b` to `c` times, with `NO_MAX` for no upper limit.
+    Repeat
+    /// Node `a`. A capture keeps its content from merging with what surrounds it.
+    Capture
+    /// `kids[a..a + b]` are nodes.
+    Concat
+    Alternation
+}
+
+@derive(Copy, Eq)
+pub struct Hir {
+    pub kind: HirKind
+    pub a: u32 = 0
+    pub b: u32 = 0
+    pub c: u32 = 0
+}
+
+pub const NO_MAX: u32 = 0xFFFF_FFFF
+
+pub struct Regex {
+    pub nodes: Vec<Hir>
+    pub kids: Vec<u32>
+    pub sets: Vec<CharSet>
+}
+
+pub fn Regex.new() -> Regex { Regex { nodes: [], kids: [], sets: [] } }
+
+priv fn add(mut r: Regex, h: Hir) -> u32 {
+    r.nodes.push(h)
+    (r.nodes.len() - 1).to_u32()
+}
+
+priv fn add_kids(mut r: Regex, kind: HirKind, kids: Vec<u32>) -> u32 {
+    let a = r.kids.len().to_u32()
+    r.kids.append_copy(kids)
+    add(mut r, Hir { kind, a, b: kids.len().to_u32() })
+}
+
+/// Bounds never fall inside the surrogates.
+priv fn trim_surrogates(move s: CharSet) -> CharSet {
+    for k in 0..s.b.len() / 2 {
+        if s.b[k * 2] == 0xD800 { s.b[k * 2] = 0xE000 }
+        if s.b[k * 2 + 1] == 0xE000 { s.b[k * 2 + 1] = 0xD800 }
+    }
+    let out = CharSet.new()
+    for k in 0..s.b.len() / 2 {
+        if s.b[k * 2] < s.b[k * 2 + 1] { out.add_range(s.b[k * 2], s.b[k * 2 + 1]) }
+    }
+    out
+}
+
+/// A class of one character is a literal.
+priv fn class(mut r: Regex, move s: CharSet) -> u32 {
+    if s.b.len() == 2 && s.b[1] == s.b[0] + 1 { return add_kids(mut r, .Literal, [s.b[0]]) }
+    r.sets.push(move s)
+    let a = (r.sets.len() - 1).to_u32()
+    add(mut r, Hir { kind: .Class, a })
+}
+
+/// Whether the node can only match the empty string.
+priv fn zero_length(r: Regex, id: u32) -> bool {
+    let h = r.nodes[id]
+    match h.kind {
+        .Empty | .Look => true
+        .Literal | .Class => false
+        .Capture => zero_length(r, h.a)
+        .Repeat => h.c == 0 || zero_length(r, h.a)
+        .Concat | .Alternation => {
+            for i in 0..h.b {
+                if !zero_length(r, r.kids[h.a + i]) { return false }
+            }
+            true
+        }
+    }
+}
+
+priv fn repeat(mut r: Regex, sub: u32, min: u32, max: u32) -> u32 {
+    let lo = min
+    let hi = max
+    if zero_length(r, sub) {
+        if lo > 1 { lo = 1 }
+        if hi > 1 { hi = 1 }
+    }
+    if lo == 0 && hi == 0 { return add(mut r, Hir { kind: .Empty }) }
+    if lo == 1 && hi == 1 { return sub }
+    add(mut r, Hir { kind: .Repeat, a: sub, b: lo, c: hi })
+}
+
+/// Add one element to a concatenation being built, growing `text`, the literal at its end.
+priv fn concat_element(mut r: Regex, id: u32, mut out: Vec<u32>, mut text: Vec<u32>) {
+    let h = r.nodes[id]
+    if h.kind == .Literal {
+        for i in 0..h.b { text.push(r.kids[h.a + i]) }
+        return
+    }
+    if text.len() > 0 {
+        out.push(add_kids(mut r, .Literal, text))
+        text.clear()
+    }
+    out.push(id)
+}
+
+priv fn concat(mut r: Regex, ids: Vec<u32>) -> u32 {
+    let out: Vec<u32> = []
+    let text: Vec<u32> = []
+    for id in ids {
+        let h = r.nodes[id]
+        if h.kind == .Empty { continue }
+        if h.kind == .Concat {
+            for i in 0..h.b {
+                let kid = r.kids[h.a + i]
+                concat_element(mut r, kid, mut out, mut text)
+            }
+        } else {
+            concat_element(mut r, id, mut out, mut text)
+        }
+    }
+    if text.len() > 0 { out.push(add_kids(mut r, .Literal, text)) }
+    if out.len() == 0 { return add(mut r, Hir { kind: .Empty }) }
+    if out.len() == 1 { return out[0] }
+    add_kids(mut r, .Concat, out)
+}
+
+priv fn same(r: Regex, x: u32, y: u32) -> bool {
+    if x == y { return true }
+    let p = r.nodes[x]
+    let q = r.nodes[y]
+    if p.kind != q.kind { return false }
+    match p.kind {
+        .Empty => true
+        .Look => p.a == q.a
+        .Class => r.sets[p.a] == r.sets[q.a]
+        .Repeat => p.b == q.b && p.c == q.c && same(r, p.a, q.a)
+        // A capture's index is part of it, so no two are the same.
+        .Capture => false
+        .Literal => {
+            if p.b != q.b { return false }
+            for i in 0..p.b {
+                if r.kids[p.a + i] != r.kids[q.a + i] { return false }
+            }
+            true
+        }
+        .Concat | .Alternation => {
+            if p.b != q.b { return false }
+            for i in 0..p.b {
+                if !same(r, r.kids[p.a + i], r.kids[q.a + i]) { return false }
+            }
+            true
+        }
+    }
+}
+
+priv fn alternation(mut r: Regex, ids: Vec<u32>) -> u32 {
+    let out: Vec<u32> = []
+    for id in ids {
+        let h = r.nodes[id]
+        if h.kind == .Alternation {
+            for i in 0..h.b { out.push(r.kids[h.a + i]) }
+        } else {
+            out.push(id)
+        }
+    }
+    if out.len() == 0 { return class(mut r, CharSet.new()) }
+    if out.len() == 1 { return out[0] }
+    // Single characters, or classes, but not a mix of both, become one class.
+    let literals = true
+    let classes = true
+    for id in out {
+        let h = r.nodes[id]
+        if h.kind != .Literal || h.b != 1 { literals = false }
+        if h.kind != .Class { classes = false }
+    }
+    if literals || classes {
+        let s = CharSet.new()
+        for id in out {
+            let h = r.nodes[id]
+            if literals {
+                let c = r.kids[h.a]
+                s.add_range(c, c + 1)
+            } else {
+                s = s.union(r.sets[h.a])
+            }
+        }
+        return class(mut r, move s)
+    }
+    let common = common_prefix(r, out)
+    if common == 0 { return add_kids(mut r, .Alternation, out) }
+    let prefix: Vec<u32> = []
+    let first = r.nodes[out[0]]
+    for i in 0..common { prefix.push(r.kids[first.a + i]) }
+    let suffixes: Vec<u32> = []
+    for id in out {
+        let h = r.nodes[id]
+        let rest: Vec<u32> = []
+        for i in common..h.b { rest.push(r.kids[h.a + i]) }
+        suffixes.push(concat(mut r, rest))
+    }
+    prefix.push(alternation(mut r, suffixes))
+    concat(mut r, prefix)
+}
+
+/// How many leading elements the branches share, if all are concatenations.
+priv fn common_prefix(r: Regex, ids: Vec<u32>) -> u32 {
+    let first = r.nodes[ids[0]]
+    let n = first.b
+    for id in ids {
+        let h = r.nodes[id]
+        if h.kind != .Concat { return 0 }
+        let k: u32 = 0
+        while k < n && k < h.b && same(r, r.kids[first.a + k], r.kids[h.a + k]) { k += 1 }
+        n = k
+    }
+    n
+}
+
+// ---- Parsing ------------------------------------------------------------------
+
+struct PatternReader {
+    text: Vec<u32>
+    at: u64 = 0
+    depth: u64 = 0
+    icase: bool
+    dot_all: bool = false
+    re: Regex
+}
+
+const NO_CHAR: u32 = 0xFFFF_FFFF
+
+priv fn char_at(p: PatternReader, ahead: u64) -> u32 {
+    let i = p.at + ahead
+    if i < p.text.len() { p.text[i] } else { NO_CHAR }
+}
+
+priv fn bad(message: str) -> () fails { GenError } { fail GenError { message: "regex parse error: $message" } }
+
+/// Parse a pattern. The root is the returned node.
+pub fn regex_parse(pattern: str, icase: bool, fold: CaseFold, mut root: u32) -> Regex fails { GenError } {
+    let text: Vec<u32> = []
+    for c in pattern.chars() {
+        let code: u32 = c
+        text.push(code)
+    }
+    let p = PatternReader { text, icase, re: Regex.new() }
+    root = parse_branches(mut p, fold)?
+    if p.at < p.text.len() { bad("unopened group")? }
+    p.re
+}
+
+priv fn parse_branches(mut p: PatternReader, fold: CaseFold) -> u32 fails { GenError } {
+    p.depth += 1
+    if p.depth > 250 { bad("nesting is too deep")? }
+    let branches: Vec<u32> = [parse_concat(mut p, fold)?]
+    while char_at(p, 0) == '|' {
+        p.at += 1
+        branches.push(parse_concat(mut p, fold)?)
+    }
+    p.depth -= 1
+    if branches.len() == 1 { return branches[0] }
+    alternation(mut p.re, branches)
+}
+
+priv fn parse_concat(mut p: PatternReader, fold: CaseFold) -> u32 fails { GenError } {
+    let parts: Vec<u32> = []
+    // Whether there is something before the cursor that an operator can repeat.
+    let repeatable = false
+    while true {
+        let c = char_at(p, 0)
+        if c == NO_CHAR || c == '|' || c == ')' { break }
+        if c == '*' || c == '+' || c == '?' || c == '{' {
+            if !repeatable { bad("repetition operator missing expression")? }
+            let min: u32 = if c == '+' { 1 } else { 0 }
+            let max: u32 = if c == '?' { 1 } else { NO_MAX }
+            p.at += 1
+            if c == '{' {
+                min = decimal(mut p)?
+                max = min
+                if char_at(p, 0) == ',' {
+                    p.at += 1
+                    max = if char_at(p, 0) == '}' { NO_MAX } else { decimal(mut p)? }
+                }
+                if char_at(p, 0) != '}' { bad("unclosed counted repetition")? }
+                p.at += 1
+                if max < min { bad("invalid repetition count range")? }
+            }
+            if char_at(p, 0) == '?' { p.at += 1 }
+            let last = parts.len() - 1
+            let sub = parts[last]
+            parts[last] = repeat(mut p.re, sub, min, max)
+            continue
+        }
+        repeatable = true
+        if c == '(' {
+            p.at += 1
+            let capture = true
+            let icase = p.icase
+            let dot_all = p.dot_all
+            if char_at(p, 0) == '?' {
+                if char_at(p, 1) == '<' || (char_at(p, 1) == 'P' && char_at(p, 2) == '<') {
+                    p.at += if char_at(p, 1) == '<' { 2 } else { 3 }
+                    if char_at(p, 0) == '=' || char_at(p, 0) == '!' { bad("look-around is not supported")? }
+                    while char_at(p, 0) != '>' {
+                        if char_at(p, 0) == NO_CHAR { bad("unclosed capture group name")? }
+                        p.at += 1
+                    }
+                    p.at += 1
+                } else {
+                    p.at += 1
+                    capture = false
+                    if parse_flags(mut p)? {
+                        // `(?i)` changes the rest of the enclosing group.
+                        repeatable = false
+                        parts.push(add(mut p.re, Hir { kind: .Empty }))
+                        continue
+                    }
+                }
+            }
+            let sub = parse_branches(mut p, fold)?
+            if char_at(p, 0) != ')' { bad("unclosed group")? }
+            p.at += 1
+            p.icase = icase
+            p.dot_all = dot_all
+            parts.push(if capture { add(mut p.re, Hir { kind: .Capture, a: sub }) } else { sub })
+        } else if c == '[' {
+            let s = parse_class(mut p, fold)?
+            parts.push(class(mut p.re, move s))
+        } else if c == '.' {
+            p.at += 1
+            let s = if p.dot_all { CharSet { b: [0, CHAR_END] } } else { CharSet { b: [0, 10, 11, CHAR_END] } }
+            parts.push(class(mut p.re, move s))
+        } else if c == '^' || c == '$' {
+            p.at += 1
+            parts.push(add(mut p.re, Hir { kind: .Look, a: c }))
+        } else {
+            let s = CharSet.new()
+            let negated = false
+            if parse_atom(mut p, mut s, mut negated, true)? {
+                parts.push(add(mut p.re, Hir { kind: .Look }))
+            } else {
+                s = leaf(p, fold, s, negated)
+                parts.push(class(mut p.re, move s))
+            }
+        }
+    }
+    concat(mut p.re, parts)
+}
+
+/// Read the flags after `(?`. Tells whether they were a directive, closed by `)`.
+priv fn parse_flags(mut p: PatternReader) -> bool fails { GenError } {
+    let on = true
+    while true {
+        let c = char_at(p, 0)
+        p.at += 1
+        if c == ')' { return true }
+        if c == ':' { return false }
+        if c == '-' {
+            on = false
+        } else if c == 'i' {
+            p.icase = on
+        } else if c == 's' {
+            p.dot_all = on
+        } else if c == 'm' || c == 'U' || (c == 'u' && on) {
+            // Line anchors and greediness mean nothing to a lexer, and Unicode is always on.
+        } else if c == 'u' || c == 'x' || c == 'R' {
+            bad("the flags `-u`, `x` and `R` are not supported")?
+        } else if c == '=' || c == '!' {
+            bad("look-around is not supported")?
+        } else {
+            bad("unrecognized flag")?
+        }
+    }
+    false
+}
+
+priv fn decimal(mut p: PatternReader) -> u32 fails { GenError } {
+    while char_at(p, 0) == ' ' { p.at += 1 }
+    let n: u32 = 0
+    let digits: u32 = 0
+    while char_at(p, 0) >= '0' && char_at(p, 0) <= '9' {
+        if digits > 6 { bad("repetition count is too large")? }
+        n = n * 10 + char_at(p, 0) - '0'
+        digits += 1
+        p.at += 1
+    }
+    if digits == 0 { bad("repetition quantifier expects a valid decimal")? }
+    while char_at(p, 0) == ' ' { p.at += 1 }
+    n
+}
+
+priv fn hex_value(c: u32) -> u32 {
+    if c >= '0' && c <= '9' { return c - '0' }
+    if c >= 'a' && c <= 'f' { return c - 'a' + 10 }
+    if c >= 'A' && c <= 'F' { return c - 'A' + 10 }
+    16
+}
+
+priv fn parse_hex(mut p: PatternReader, digits: u32) -> u32 fails { GenError } {
+    let braced = char_at(p, 0) == '{'
+    if braced { p.at += 1 }
+    let n: u32 = 0
+    let count: u32 = 0
+    while if braced { char_at(p, 0) != '}' } else { count < digits } {
+        let v = hex_value(char_at(p, 0))
+        if v == 16 || count >= 8 { bad("invalid hexadecimal digit")? }
+        n = (n << 4u32) | v
+        count += 1
+        p.at += 1
+    }
+    if braced { p.at += 1 }
+    if count == 0 || n >= CHAR_END || (n >= 0xD800 && n < 0xE000) { bad("hexadecimal literal is not a Unicode scalar value")? }
+    n
+}
+
+/// The set a class or character stands for: case variants are added before any negation.
+priv fn leaf(p: PatternReader, fold: CaseFold, s: CharSet, negated: bool) -> CharSet {
+    let folded = if p.icase { fold.fold(s) } else { s.clone() }
+    if negated { trim_surrogates(folded.negate()) } else { folded }
+}
+
+/// One character or escape, read into `s`. Tells whether it was an assertion instead.
+priv fn parse_atom(mut p: PatternReader, mut s: CharSet, mut negated: bool, outside_class: bool) -> bool fails { GenError } {
+    let c = char_at(p, 0)
+    p.at += 1
+    if c != '\\' {
+        s = CharSet.of(c)
+        return false
+    }
+    let e = char_at(p, 0)
+    if e == NO_CHAR { bad("incomplete escape sequence")? }
+    p.at += 1
+    let special: u32 = NO_CHAR
+    if e == 'n' { special = 10 }
+    if e == 'r' { special = 13 }
+    if e == 't' { special = 9 }
+    if e == 'f' { special = 12 }
+    if e == 'v' { special = 11 }
+    if e == 'a' { special = 7 }
+    if e == 'x' { special = parse_hex(mut p, 2)? }
+    if e == 'u' { special = parse_hex(mut p, 4)? }
+    if e == 'U' { special = parse_hex(mut p, 8)? }
+    if special != NO_CHAR {
+        s = CharSet.of(special)
+        return false
+    }
+    if e == 'p' || e == 'P' {
+        let name = ""
+        if char_at(p, 0) == '{' {
+            p.at += 1
+            while char_at(p, 0) != '}' {
+                if char_at(p, 0) == NO_CHAR { bad("incomplete escape sequence")? }
+                name.push_scalar(char_at(p, 0))
+                p.at += 1
+            }
+            p.at += 1
+        } else {
+            if char_at(p, 0) == NO_CHAR { bad("incomplete escape sequence")? }
+            name.push_scalar(char_at(p, 0))
+            p.at += 1
+        }
+        negated = e == 'P'
+        if name.contains("!=") {
+            name = name.replace("!=", "=")
+            negated = !negated
+        }
+        s = unicode_property(name)?
+        return false
+    }
+    if e == 'd' || e == 's' || e == 'w' || e == 'D' || e == 'S' || e == 'W' {
+        // `expand_tokens` has replaced these by ASCII classes.
+        bad("unexpected Perl class")?
+    }
+    if e >= '0' && e <= '9' { bad("backreferences are not supported")? }
+    if e == 'b' || e == 'B' || e == 'A' || e == 'z' || e == '<' || e == '>' {
+        if !outside_class { bad("invalid escape sequence found in character class")? }
+        return true
+    }
+    if e >= 128 || (e >= 'a' && e <= 'z') || (e >= 'A' && e <= 'Z') { bad("unrecognized escape sequence")? }
+    s = CharSet.of(e)
+    false
+}
+
+priv fn ascii_class(name: str) -> Option<CharSet> {
+    match name {
+        "alnum" => .Some(CharSet { b: [48, 58, 65, 91, 97, 123] })
+        "alpha" => .Some(CharSet { b: [65, 91, 97, 123] })
+        "ascii" => .Some(CharSet { b: [0, 128] })
+        "blank" => .Some(CharSet { b: [9, 10, 32, 33] })
+        "cntrl" => .Some(CharSet { b: [0, 32, 127, 128] })
+        "digit" => .Some(CharSet { b: [48, 58] })
+        "graph" => .Some(CharSet { b: [33, 127] })
+        "lower" => .Some(CharSet { b: [97, 123] })
+        "print" => .Some(CharSet { b: [32, 127] })
+        "punct" => .Some(CharSet { b: [33, 48, 58, 65, 91, 97, 123, 127] })
+        "space" => .Some(CharSet { b: [9, 14, 32, 33] })
+        "upper" => .Some(CharSet { b: [65, 91] })
+        "word" => .Some(CharSet { b: [48, 58, 65, 91, 95, 96, 97, 123] })
+        "xdigit" => .Some(CharSet { b: [48, 58, 65, 71, 97, 103] })
+        _ => .None
+    }
+}
+
+/// Read `[:name:]` at the cursor, or leave the cursor alone.
+priv fn parse_ascii_class(mut p: PatternReader, fold: CaseFold) -> Option<CharSet> {
+    if char_at(p, 1) != ':' { return .None }
+    let i: u64 = 2
+    let negated = char_at(p, i) == '^'
+    if negated { i += 1 }
+    let name = ""
+    while char_at(p, i) != ':' {
+        if char_at(p, i) == NO_CHAR { return .None }
+        name.push_scalar(char_at(p, i))
+        i += 1
+    }
+    if char_at(p, i + 1) != ']' { return .None }
+    let .Some(s) = ascii_class(name) else { return .None }
+    p.at += i + 2
+    .Some(leaf(p, fold, s, negated))
+}
+
+/// Read a bracketed class. Case variants are added to each leaf, before any negation or set
+/// operation, so `(?i)[^x]` leaves out `X` too.
+priv fn parse_class(mut p: PatternReader, fold: CaseFold) -> CharSet fails { GenError } {
+    p.depth += 1
+    if p.depth > 250 { bad("nesting is too deep")? }
+    p.at += 1
+    let negated = char_at(p, 0) == '^'
+    if negated { p.at += 1 }
+    let set = CharSet.new()
+    // The left operand and the operator between it and `set`.
+    let left = CharSet.new()
+    let op: u32 = 0
+    let empty = true
+    while char_at(p, 0) == '-' {
+        set.add_range(45, 46)
+        empty = false
+        p.at += 1
+    }
+    if empty && char_at(p, 0) == ']' {
+        set.add_range(93, 94)
+        p.at += 1
+    }
+    while true {
+        let c = char_at(p, 0)
+        if c == NO_CHAR { bad("unclosed character class")? }
+        let doubled = char_at(p, 1) == c && (c == '&' || c == '-' || c == '~')
+        if c == ']' || doubled {
+            set = class_operation(left, set, op)
+            if c == ']' { break }
+            left = set.clone()
+            set = CharSet.new()
+            op = c
+            p.at += 2
+            continue
+        }
+        if c == '[' {
+            if parse_ascii_class(mut p, fold) is .Some(s) {
+                set = set.union(s)
+                continue
+            }
+            let inner = parse_class(mut p, fold)?
+            set = set.union(inner)
+            continue
+        }
+        let s = CharSet.new()
+        let negated_leaf = false
+        let _ = parse_atom(mut p, mut s, mut negated_leaf, false)?
+        if char_at(p, 0) == '-' && char_at(p, 1) != ']' && char_at(p, 1) != '-' {
+            p.at += 1
+            if char_at(p, 0) == NO_CHAR { bad("unclosed character class")? }
+            let e = CharSet.new()
+            let negated_end = false
+            let _ = parse_atom(mut p, mut e, mut negated_end, false)?
+            if negated_leaf || negated_end || s.b.len() != 2 || e.b.len() != 2 || s.b[1] != s.b[0] + 1 || e.b[1] != e.b[0] + 1 { bad("invalid range boundary, must be a literal")? }
+            if s.b[0] > e.b[0] { bad("invalid character class range, the start must be <= the end")? }
+            s = CharSet { b: [s.b[0], e.b[1]] }
+        }
+        set = set.union(leaf(p, fold, s, negated_leaf))
+    }
+    p.at += 1
+    p.depth -= 1
+    if negated { trim_surrogates(set.negate()) } else { set }
+}
+
+priv fn class_operation(left: CharSet, right: CharSet, op: u32) -> CharSet {
+    if op == '&' { return left.intersect(right) }
+    if op == '-' { return trim_surrogates(left.difference(right)) }
+    if op == '~' { return trim_surrogates(left.union(right).difference(left.intersect(right))) }
+    right.clone()
+}
+
+/// The pattern with `\w`, `\s`, `\d` and their opposites as ASCII classes. Their Unicode
+/// meaning is far larger than what grammars intend.
+pub fn ascii_shorthands(pattern: str) -> str {
+    pattern.replace(r"\w", "[0-9A-Za-z_]").replace(r"\s", r"[\t-\r ]").replace(r"\d", "[0-9]").replace(r"\W", "[^0-9A-Za-z_]").replace(r"\S", r"[^\t-\r ]").replace(r"\D", "[^0-9]")
+}
+
+/// Whether the node matches the empty string, among other things.
+pub fn Regex.matches_empty(r: Regex, id: u32) -> bool {
+    let h = r.nodes[id]
+    match h.kind {
+        .Empty | .Look => true
+        .Literal | .Class => false
+        .Capture => r.matches_empty(h.a)
+        .Repeat => h.b == 0 || r.matches_empty(h.a)
+        .Concat => {
+            for i in 0..h.b {
+                if !r.matches_empty(r.kids[h.a + i]) { return false }
+            }
+            true
+        }
+        .Alternation => {
+            for i in 0..h.b {
+                if r.matches_empty(r.kids[h.a + i]) { return true }
+            }
+            false
+        }
+    }
+}
+
+/// A readable form, for tests.
+priv fn show_node(r: Regex, id: u32) -> str {
+    let h = r.nodes[id]
+    let kids = ""
+    if h.kind == .Concat || h.kind == .Alternation {
+        for i in 0..h.b {
+            if i > 0 { kids.push(" ") }
+            kids.push(show_node(r, r.kids[h.a + i]))
+        }
+    }
+    match h.kind {
+        .Empty => "()"
+        .Look => "look"
+        .Literal => {
+            let s = "'"
+            for i in 0..h.b { s.push_scalar(r.kids[h.a + i]) }
+            s.push("'")
+            s
+        }
+        .Class => {
+            let s = "["
+            for c in r.sets[h.a].b {
+                if s.len() > 1 { s.push(" ") }
+                s.push_u64(c.to_u64())
+            }
+            s.push("]")
+            s
+        }
+        .Repeat => {
+            let sub = show_node(r, h.a)
+            let min = h.b
+            if h.c == NO_MAX { "$sub{$min,}" } else { "$sub{$min,${h.c}}" }
+        }
+        .Capture => {
+            let sub = show_node(r, h.a)
+            "($sub)"
+        }
+        .Concat => "<$kids>"
+        .Alternation => "|$kids|"
+    }
+}
+
+priv fn shown(pattern: str, icase: bool) -> str {
+    let root: u32 = 0
+    let r = regex_parse(pattern, icase, CaseFold.new(), mut root) catch { GenError { message } => { return message } }
+    show_node(r, root)
+}
+
+test "patterns simplify the way regex-syntax does it" {
+    assert shown("abc", false) == "'abc'"
+    assert shown("a|b|c", false) == "[97 100]"
+    assert shown("a|bc", false) == "|'a' 'bc'|"
+    assert shown("ab*", false) == "<'a' 'b'{0,}>"
+    assert shown("(ab)c", false) == "<('ab') 'c'>"
+    assert shown("(?:ab)c", false) == "'abc'"
+    assert shown("[a-c]x|[a-c]y", false) == "<[97 100] [120 122]>"
+    assert shown("x{2,3}?y{1}", false) == "<'x'{2,3} 'y'>"
+    assert shown(".", false) == "[0 10 11 1114112]"
+    assert shown("(|a)", false) == "(|() 'a'|)"
+}
+
+test "character classes" {
+    assert shown("[^a]", false) == "[0 97 98 1114112]"
+    assert shown("[^x]", true) == "[0 88 89 120 121 1114112]"
+    // Folding comes before negation. U+0345 is no letter, but folds to one.
+    assert shown(r"[\P{L}]", true) == shown(r"\P{L}", true)
+    assert shown(r"\P{L}", false).contains(" 751 880 ") && shown(r"\P{L}", true).contains(" 751 837 838 880 ")
+    assert shown("s", true) == "[83 84 115 116]"
+    assert shown("[]a-]", false) == "[45 46 93 94 97 98]"
+    assert shown("[a-z&&[^b]]", false) == "[97 98 99 123]"
+    assert shown("[a-c--b]", false) == "[97 98 99 100]"
+    assert shown("[[:digit:]_]", false) == "[48 58 95 96]"
+    assert shown(r"[\x00-\u{D7FF}]", false) == "[0 55296]"
+    assert shown(r"[^\x00-\u{D7FF}]", false) == "[57344 1114112]"
+    assert shown(r"\-\/", false) == "'-/'"
+}
+
+test "patterns a lexer cannot express are refused" {
+    assert shown("(?=a)", false) == "regex parse error: look-around is not supported"
+    assert shown("a**", false) == "'a'{0,}{0,}"
+    assert shown("*", false) == "regex parse error: repetition operator missing expression"
+    assert shown("[a", false) == "regex parse error: unclosed character class"
+    assert shown("a)", false) == "regex parse error: unopened group"
+}

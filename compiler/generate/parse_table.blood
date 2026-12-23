@@ -1,0 +1,664 @@
+namespace ts.gen
+
+/// What is known about the reductions a state has for one lookahead.
+@derive(Copy)
+struct Reductions {
+    prec: Prec = Prec {}
+    /// The symbols they make, in the list pool.
+    symbols: u32 = 0
+    left: bool = false
+    right: bool = false
+    neither: bool = false
+}
+
+/// The visible variables in which a repeat symbol was used, on the way to a state.
+@derive(Copy)
+struct RepeatUse {
+    repeat: u32
+    /// The variables, in the list pool.
+    parents: u32
+    /// The use before, or `NONE32`.
+    earlier: u32
+}
+
+/// How a state was first reached, for telling about conflicts.
+@derive(Copy)
+struct Origin {
+    from: u32
+    sym: u32
+    repeats: u32
+}
+
+pub struct TableBuilder {
+    pub items: ItemSets
+    pub table: ParseTable
+    lists: ListPool
+    /// The kernel of state `i` is `kernels[kernel_at[i]..kernel_at[i + 1]]`.
+    kernels: Vec<Item>
+    kernel_at: Vec<u64>
+    state_index: HashIndex
+    core_index: HashIndex
+    /// The first state of each core.
+    core_states: Vec<u32>
+    origins: Vec<Origin>
+    repeats: Vec<RepeatUse>
+    /// By production: its production info, or `NONE32`.
+    info_of: Vec<u32>
+    extra_starts: Vec<(u32, u32)>
+    /// Which of the grammar's expected conflicts came up.
+    conflict_seen: Vec<bool>
+
+    // Scratch space for the state at hand.
+    closure: Vec<Item>
+    /// Successor kernels, by symbol slot.
+    next: Vec<Vec<Item>>
+    /// By column: the position in the state's entries, valid if the stamp is the state's.
+    entry_at: Vec<u32>
+    stamp: Vec<u32>
+    reductions: Vec<Reductions>
+    in_conflict: Vec<bool>
+}
+
+/// Build the parse table, with a state for every distinct set of items.
+pub fn build_parse_table(mut g: Grammar, infos: Vec<VariableInfo>) -> TableBuilder fails { GenError } {
+    // The production that starts everything is not part of any variable.
+    g.steps.push(Step { sym: sym_non_terminal(0), reserved: NO_RESERVED })
+    g.prods.push(Production { start: (g.steps.len() - 1).to_u32(), len: 1 })
+    let items = ItemSets.new(g)
+    let columns = items.sets.columns().to_u64()
+    let b = TableBuilder {
+        items
+        table: ParseTable { actions: ActionPool.new(), sets: SetPool.new(0, 0) }
+        lists: ListPool.new()
+        kernels: []
+        kernel_at: [0]
+        state_index: HashIndex.new()
+        core_index: HashIndex.new()
+        core_states: []
+        origins: []
+        repeats: []
+        info_of: Vec.filled(g.prods.len(), NONE32)
+        extra_starts: []
+        conflict_seen: Vec.filled(g.conflicts.len(), false)
+        closure: []
+        next: []
+        entry_at: Vec.filled(columns, 0)
+        stamp: Vec.filled(columns, NONE32)
+        reductions: Vec.filled(columns, Reductions {})
+        in_conflict: Vec.filled(columns, false)
+    }
+    for _ in 0..columns + g.variables.len() { b.next.push([]) }
+    b.table.infos.push(ProductionInfo {})
+
+    let nowhere = Origin { from: NONE32, sym: 0, repeats: NONE32 }
+    // State 0 is for error recovery, state 1 is the start.
+    let _ = add_state(mut b, [], nowhere)
+    let start = (g.prods.len() - 1).to_u32()
+    let first = Item {
+        key: b.items.ranks.key(START_VAR, start, 0, false)
+        prod: start
+        follow: b.items.eof_only
+        reserved: 0
+        inherits: false
+    }
+    let _ = add_state(mut b, [first], nowhere)
+
+    // Extras that are not single tokens are parsed from states of their own.
+    let starts: Vec<u32> = []
+    let kernels: Vec<Vec<Item>> = []
+    let end = b.items.sets.of([SYM_END_EXTRA])
+    for s in g.extras {
+        if !is_non_terminal(s) { continue }
+        let v = g.variables[sym_index(s)]
+        for prod in v.first..v.last {
+            if g.prods[prod].len == 0 { continue }
+            let token = g.steps[g.prods[prod].start].sym
+            let at: u64 = 0
+            while at < starts.len() && starts[at] != token { at += 1 }
+            if at == starts.len() {
+                starts.push(token)
+                kernels.push([])
+            }
+            let it = Item { key: b.items.ranks.key(sym_index(s), prod, 1, false), prod, follow: end, reserved: 0, inherits: false }
+            insert_item(mut kernels[at], mut b.items.sets, it)
+        }
+    }
+    let order = starts.clone()
+    order.sort()
+    for token in order {
+        if is_non_terminal(token) {
+            let name = symbol_label(g, token)
+            reject("The non-terminal rule `$name` is used in a non-terminal `extra` rule, which is not allowed.")?
+        }
+        for i in 0..starts.len() {
+            if starts[i] == token {
+                let kernel = std.mem.replace(mut kernels[i], [])
+                let id = add_state(mut b, kernel, nowhere)
+                b.extra_starts.push((token, id))
+            }
+        }
+    }
+
+    let id: u32 = 0
+    while id < b.table.states.len() {
+        fill_state(mut b, g, infos, id)?
+        id += 1
+    }
+
+    let unused: Vec<str> = []
+    for i in 0..g.conflicts.len() {
+        if b.conflict_seen[i] { continue }
+        let names: Vec<str> = []
+        for s in g.conflicts[i] { names.push("`${symbol_label(g, s)}`") }
+        unused.push("  ${joined(names, ", ")}")
+    }
+    if unused.len() > 0 {
+        unused.sort()
+        unused.dedup()
+        g.warnings.push("unnecessary conflicts:\n${joined(unused, "\n")}")
+    }
+    b
+}
+
+/// The state with this kernel, new or not.
+priv fn add_state(mut b: TableBuilder, kernel: Vec<Item>, origin: Origin) -> u32 {
+    let h: u64 = kernel.len()
+    let core_hash: u64 = h
+    for it in kernel {
+        core_hash = mix(core_hash, it.key)
+        h = mix(h, it.key)
+        h = mix(h, (it.follow.to_u64() << 32u32) | it.reserved.to_u64())
+    }
+    let slot = b.state_index.first(h)
+    while b.state_index.at(slot) != NONE32 {
+        let id = b.state_index.at(slot)
+        if b.state_index.hashes[id] == h && same_kernel(b, id, kernel, false) { return id }
+        slot = b.state_index.next(slot)
+    }
+    let id = b.state_index.add(slot, h)
+    for it in kernel { b.kernels.push(it) }
+    b.kernel_at.push(b.kernels.len())
+    let core_slot = b.core_index.first(core_hash)
+    let core = NONE32
+    while core == NONE32 && b.core_index.at(core_slot) != NONE32 {
+        let c = b.core_index.at(core_slot)
+        if b.core_index.hashes[c] == core_hash && same_kernel(b, b.core_states[c], kernel, true) {
+            core = c
+        } else {
+            core_slot = b.core_index.next(core_slot)
+        }
+    }
+    if core == NONE32 {
+        core = b.core_index.add(core_slot, core_hash)
+        b.core_states.push(id)
+    }
+    b.table.states.push(ParseState { core })
+    b.origins.push(origin)
+    id
+}
+
+priv fn same_kernel(b: TableBuilder, id: u32, kernel: Vec<Item>, keys_only: bool) -> bool {
+    let at = b.kernel_at[id]
+    if b.kernel_at[id + 1] - at != kernel.len() { return false }
+    for i in 0..kernel.len() {
+        let x = b.kernels[at + i]
+        let y = kernel[i]
+        if x.key != y.key { return false }
+        if !keys_only && (x.follow != y.follow || x.reserved != y.reserved) { return false }
+    }
+    true
+}
+
+/// The actions the state has for a column's token. Adds the entry if there is none.
+priv fn entry_for(mut b: TableBuilder, mut state: ParseState, id: u32, column: u32) -> u32 {
+    if b.stamp[column] != id {
+        b.stamp[column] = id
+        b.entry_at[column] = state.entries.len().to_u32()
+        b.reductions[column] = Reductions {}
+        state.entries.push(Entry { sym: b.items.sets.symbol(column), list: 0 })
+    }
+    b.entry_at[column]
+}
+
+/// Work out a state's actions and the states after it.
+priv fn fill_state(mut b: TableBuilder, g: Grammar, infos: Vec<VariableInfo>, id: u32) fails { GenError } {
+    let kernel: Vec<Item> = Vec.with_capacity(b.kernel_at[id + 1] - b.kernel_at[id])
+    for i in b.kernel_at[id]..b.kernel_at[id + 1] { kernel.push(b.kernels[i]) }
+    let closure = std.mem.replace(mut b.closure, [])
+    b.items.expand(g, kernel, mut closure)
+
+    let state = ParseState { core: b.table.states[id].core }
+    let after: Vec<u32> = []
+    let conflicts: Vec<u32> = []
+    // Pairs of a repeat symbol and a variable that uses it here.
+    let repeat_uses: Vec<(u32, u32)> = []
+
+    for it in closure {
+        let p = g.prods[it.prod]
+        let pos = it.pos()
+        if pos < p.len {
+            // Not finished: the item moves on over its next symbol.
+            let sym = g.steps[p.start + pos].sym
+            let inherits = it.inherits
+            if is_non_terminal(sym) {
+                let v = sym_index(sym)
+                let kind = g.variables[v].kind
+                if kind == .Auxiliary { repeat_uses.push((sym, it.variable())) }
+                if !kind.is_visible() && infos[v].fields.len() > 0 { inherits = true }
+            }
+            let slot = b.items.sets.slot(sym)
+            if b.next[slot].len() == 0 { after.push(sym) }
+            let moved = it
+            moved.inherits = inherits
+            moved.key = b.items.ranks.key(it.variable(), it.prod, pos + 1, inherits)
+            insert_item(mut b.next[slot], mut b.items.sets, moved)
+            continue
+        }
+
+        let symbol = NONE32
+        let action = Action { kind: .Accept }
+        if it.variable() != START_VAR {
+            symbol = sym_non_terminal(it.variable().to_u64())
+            action = Action { kind: .Reduce, to: symbol, count: pos, dynamic: p.dynamic, info: info_for(mut b, g, infos, it.prod) }
+        }
+        let action_id = b.table.actions.action(action)
+        let alone = b.table.actions.push(0, action_id)
+        let prec = if pos > 0 { g.steps[p.start + pos - 1].prec } else { Prec {} }
+        let assoc = if pos > 0 { g.steps[p.start + pos - 1].assoc } else { ASSOC_NONE }
+        let made = b.lists.with(0, symbol)
+        let fresh = Reductions { prec, symbols: made, left: assoc == ASSOC_LEFT, right: assoc == ASSOC_RIGHT, neither: assoc == ASSOC_NONE }
+        if p.needs_eof { state.eof_gated = true }
+        for w in 0..b.items.sets.width {
+            let word = b.items.sets.words[it.follow.to_u64() * b.items.sets.width + w]
+            while word != 0 {
+                let column = (w * 64).to_u32() + word.trailing_zeros().to_u32()
+                word &= word - 1
+                if p.needs_eof && b.items.sets.symbol(column) != SYM_END { continue }
+                if b.stamp[column] != id {
+                    let at = entry_for(mut b, mut state, id, column)
+                    state.entries[at].list = alone
+                    b.reductions[column] = fresh
+                    continue
+                }
+                // Settle by precedence what can be settled.
+                let at = b.entry_at[column]
+                let old = b.reductions[column]
+                let order = compare_precedence(g, prec, b.lists.lists[made], old.prec, b.lists.lists[old.symbols])
+                if order == .Less { continue }
+                if order == .Greater {
+                    state.entries[at].list = alone
+                    b.in_conflict[column] = false
+                    b.reductions[column] = fresh
+                    continue
+                }
+                let list = state.entries[at].list
+                if !has(b.table.actions.lists[list], action_id) {
+                    state.entries[at].list = b.table.actions.push(list, action_id)
+                    b.in_conflict[column] = true
+                    conflicts.push(column)
+                }
+                let symbols = b.lists.with(old.symbols, symbol)
+                b.reductions[column] = Reductions {
+                    prec
+                    symbols
+                    left: old.left || fresh.left
+                    right: old.right || fresh.right
+                    neither: old.neither || fresh.neither
+                }
+            }
+        }
+    }
+
+    let repeats = note_repeats(mut b, g, repeat_uses, b.origins[id].repeats)
+
+    // Terminals come before non-terminals.
+    after.sort()
+    for sym in after {
+        let slot = b.items.sets.slot(sym)
+        let next_kernel = std.mem.replace(mut b.next[slot], [])
+        let to = add_state(mut b, next_kernel, Origin { from: id, sym, repeats })
+        next_kernel.clear()
+        b.next[slot] = move next_kernel
+        if is_non_terminal(sym) {
+            state.gotos.push(Goto { sym, state: to })
+            continue
+        }
+        let at = entry_for(mut b, mut state, id, slot)
+        let list = state.entries[at].list
+        if list != 0 {
+            b.in_conflict[slot] = true
+            conflicts.push(slot)
+        }
+        let shift = b.table.actions.action(Action { kind: .Shift, to })
+        state.entries[at].list = b.table.actions.push(list, shift)
+    }
+
+    conflicts.sort()
+    for column in conflicts {
+        if !b.in_conflict[column] { continue }
+        b.in_conflict[column] = false
+        let at = b.entry_at[column]
+        let list = settle_conflict(mut b, g, closure, id, repeats, column, state.entries[at].list)?
+        state.entries[at].list = list
+    }
+
+    let end_column = b.items.sets.column(SYM_END_EXTRA)
+    if b.stamp[end_column] == id {
+        if state.entries.len() > 1 {
+            let parents: Vec<u32> = []
+            for it in closure {
+                if it.variable() != START_VAR && it.pos() > 0 { insert_sorted(mut parents, it.variable()) }
+            }
+            let names: Vec<str> = []
+            for v in parents { names.push(g.text(g.variables[v].name)) }
+            let list = joined(names, ", ")
+            reject("Extra rules must have unambiguous endings. Conflicting rules: $list")?
+        }
+    } else {
+        for (token, to) in b.extra_starts {
+            let column = b.items.sets.column(token)
+            if b.stamp[column] == id { continue }
+            let at = entry_for(mut b, mut state, id, column)
+            state.entries[at].list = b.table.actions.single(Action { kind: .Shift, to })
+        }
+        for s in g.extras {
+            if is_non_terminal(s) {
+                let known = false
+                for i in 0..state.gotos.len() {
+                    if state.gotos[i].sym == s {
+                        state.gotos[i].state = GOTO_EXTRA
+                        known = true
+                    }
+                }
+                if !known { state.gotos.push(Goto { sym: s, state: GOTO_EXTRA }) }
+                continue
+            }
+            let column = b.items.sets.column(s)
+            if b.stamp[column] == id { continue }
+            let at = entry_for(mut b, mut state, id, column)
+            state.entries[at].list = b.table.actions.single(Action { kind: .ShiftExtra })
+        }
+    }
+
+    if g.word != SYM_NONE {
+        let set = NONE32
+        for it in closure {
+            let p = g.prods[it.prod]
+            let applies = NONE32
+            if it.pos() < p.len {
+                let step = g.steps[p.start + it.pos()]
+                if step.sym == g.word { applies = step.reserved }
+            } else if b.items.sets.has_symbol(it.follow, g.word) {
+                applies = it.reserved
+            }
+            if applies != NONE32 && (set == NONE32 || applies > set) { set = applies }
+        }
+        if set != NONE32 && set < g.reserved.len() { state.reserved = b.items.sets.of(g.reserved[set].symbols) }
+    }
+    for i in 0..state.entries.len() { state.entries[i].list |= REUSABLE }
+    b.table.states[id] = move state
+    b.closure = move closure
+}
+
+/// Record in which variables each repeat symbol is used here.
+priv fn note_repeats(mut b: TableBuilder, g: Grammar, uses: Vec<(u32, u32)>, earlier: u32) -> u32 {
+    let last = earlier
+    let done: Vec<u32> = []
+    for (repeat, _) in uses {
+        if has(done, repeat) { continue }
+        done.push(repeat)
+        let parents: Vec<u32> = []
+        for (other, variable) in uses {
+            if other == repeat && variable != START_VAR && g.variables[variable].kind != .Auxiliary {
+                insert_sorted(mut parents, sym_non_terminal(variable.to_u64()))
+            }
+        }
+        let list = b.lists.intern(parents)
+        b.repeats.push(RepeatUse { repeat, parents: list, earlier: last })
+        last = (b.repeats.len() - 1).to_u32()
+    }
+    last
+}
+
+/// The index of a production's aliases and fields.
+priv fn info_for(mut b: TableBuilder, g: Grammar, infos: Vec<VariableInfo>, prod: u32) -> u32 {
+    if b.info_of[prod] != NONE32 { return b.info_of[prod] }
+    let p = g.prods[prod]
+    let info = ProductionInfo {}
+    for i in 0..p.len {
+        let step = g.steps[p.start + i]
+        info.aliases.push(step.alias)
+        if step.field != 0 { info.fields.push(FieldAt { field: step.field, index: i, inherited: false }) }
+        if is_non_terminal(step.sym) && !g.variables[sym_index(step.sym)].kind.is_visible() {
+            for f in infos[sym_index(step.sym)].fields { info.fields.push(FieldAt { field: f.name, index: i, inherited: true }) }
+        }
+    }
+    info.fields.sort_by { x, y => x.field.cmp(y.field) }
+    while info.aliases.len() > 0 && info.aliases[info.aliases.len() - 1] == 0 { info.aliases.truncate(info.aliases.len() - 1) }
+    if p.len > b.table.max_alias_len { b.table.max_alias_len = p.len }
+    let at: u64 = 0
+    while at < b.table.infos.len() && b.table.infos[at] != info { at += 1 }
+    if at == b.table.infos.len() { b.table.infos.push(move info) }
+    b.info_of[prod] = at.to_u32()
+    at.to_u32()
+}
+
+/// Compare the precedence of two actions, given the variables they are part of.
+priv fn compare_precedence(g: Grammar, left: Prec, left_symbols: Vec<u32>, right: Prec, right_symbols: Vec<u32>) -> Ordering {
+    let l: i32 = if left.tag == PREC_INT { left.val } else { 0 }
+    let r: i32 = if right.tag == PREC_INT { right.val } else { 0 }
+    if left.tag != PREC_NAME && right.tag != PREC_NAME && (l != 0 || r != 0) { return l.cmp(r) }
+    for list in g.orderings {
+        let saw_left = false
+        let saw_right = false
+        for e in list {
+            if in_ordering(g, e, left, left_symbols) {
+                saw_left = true
+                if saw_right { return .Less }
+            } else if in_ordering(g, e, right, right_symbols) {
+                saw_right = true
+                if saw_left { return .Greater }
+            }
+        }
+    }
+    .Equal
+}
+
+priv fn in_ordering(g: Grammar, entry: u32, prec: Prec, symbols: Vec<u32>) -> bool {
+    let name = entry >> 1u32
+    if entry & 1 == 0 { return prec.tag == PREC_NAME && prec.val.to_u32() == name }
+    for s in symbols {
+        if s != NONE32 && g.variables[sym_index(s)].name == name { return true }
+    }
+    false
+}
+
+// ---- Conflicts ------------------------------------------------------------------------------------
+
+/// Decide between the actions of a state for one token. Returns the list of those that stay.
+priv fn settle_conflict(mut b: TableBuilder, g: Grammar, closure: Vec<Item>, id: u32, repeats: u32, column: u32, list: u32) -> u32 fails { GenError } {
+    let info = b.reductions[column]
+    let reduced = b.lists.lists[info.symbols].clone()
+    let actions = b.table.actions.lists[list].clone()
+    let items: Vec<Item> = []
+    let more = false
+    let less = false
+    let equal = false
+    for it in closure {
+        let p = g.prods[it.prod]
+        let pos = it.pos()
+        if pos == p.len {
+            if it.variable() != START_VAR && b.items.sets.has(it.follow, column) { items.push(it) }
+            continue
+        }
+        if pos == 0 || !b.items.sets.has(b.items.first[b.items.sets.slot(g.steps[p.start + pos].sym)], column) { continue }
+        if it.variable() != START_VAR { items.push(it) }
+        let order = compare_precedence(g, g.steps[p.start + pos - 1].prec, [sym_non_terminal(it.variable().to_u64())], info.prec, reduced)
+        if order == .Greater { more = true } else if order == .Less { less = true } else { equal = true }
+    }
+
+    let by_assoc = false
+    let last = b.table.actions.actions[actions[actions.len() - 1]]
+    if last.kind == .Shift {
+        // A repeat that could be split up in different ways is ambiguous on purpose. The
+        // parser is told that shifting continues a repetition.
+        let v = items[0].variable()
+        let same = g.variables[v].kind == .Auxiliary
+        for it in items {
+            if it.variable() != v { same = false }
+        }
+        if same {
+            last.is_repetition = true
+            let _ = actions.pop() catch { std.NotFound { .. } => { return list } }
+            actions.push(b.table.actions.action(last))
+            return b.table.actions.intern(actions)
+        }
+
+        let only_right = info.right && !info.left && !info.neither
+        let only_left = info.left && !info.right && !info.neither
+        by_assoc = more == less && !more
+        // A shift that is lower in one reading but ties in another still follows a purely
+        // right associative reduction.
+        let shift = (more && !less) || (less && !more && equal && only_right) || (by_assoc && only_right)
+        let reduce = !shift && ((less && !more) || (by_assoc && only_left))
+        if shift { actions = [actions[actions.len() - 1]] }
+        if reduce {
+            actions.truncate(actions.len() - 1)
+            items.retain { it => it.pos() == g.prods[it.prod].len }
+        }
+    }
+    let kept = b.table.actions.intern(actions)
+    if actions.len() == 1 { return kept }
+
+    // Several actions may stay if the grammar expects this conflict.
+    let involved: Vec<u32> = []
+    for it in items {
+        let sym = sym_non_terminal(it.variable().to_u64())
+        if g.variables[it.variable()].kind != .Auxiliary {
+            insert_sorted(mut involved, sym)
+            continue
+        }
+        let use = repeats
+        while use != NONE32 && b.repeats[use].repeat != sym { use = b.repeats[use].earlier }
+        if use != NONE32 {
+            for s in b.lists.lists[b.repeats[use].parents] { insert_sorted(mut involved, s) }
+        }
+    }
+    let expected = false
+    for i in 0..g.conflicts.len() {
+        if g.conflicts[i] == involved {
+            expected = true
+            b.conflict_seen[i] = true
+        }
+    }
+    if !expected { reject(conflict_message(b, g, items, id, column, involved, by_assoc))? }
+    kept
+}
+
+/// The name of a symbol, quoted if it is a literal.
+priv fn symbol_label(g: Grammar, s: u32) -> str {
+    if s == SYM_END || s == SYM_END_EXTRA { return "EOF" }
+    let name = g.sym_name(s)
+    if is_terminal(s) && g.tokens[sym_index(s)].kind != .Named { "'$name'" } else { name }
+}
+
+priv fn conflict_message(b: TableBuilder, g: Grammar, items: Vec<Item>, id: u32, column: u32, involved: Vec<u32>, by_assoc: bool) -> str {
+    let path: Vec<str> = []
+    let at = id
+    while b.origins[at].from != NONE32 {
+        path.push(symbol_label(g, b.origins[at].sym))
+        at = b.origins[at].from
+    }
+    path.reverse()
+    let token = symbol_label(g, b.items.sets.symbol(column))
+    let out = "Unresolved conflict for symbol sequence:\n\n"
+    for name in path { out.push("  $name") }
+    out.push("  •  $token  …\n\nPossible interpretations:\n\n")
+
+    let lines: Vec<(str, str)> = []
+    let longest: u64 = 0
+    for it in items {
+        let p = g.prods[it.prod]
+        let line = ""
+        for i in 0..path.len() - it.pos().to_u64() {
+            line.push("  ")
+            line.push(path[i])
+        }
+        line.push("  (${g.text(g.variables[it.variable()].name)}")
+        for i in 0..p.len {
+            if i == it.pos() { line.push("  •") }
+            line.push("  ${symbol_label(g, g.steps[p.start + i].sym)}")
+        }
+        line.push(")")
+        if it.pos() == p.len { line.push("  •  $token  …") }
+        let notes = ""
+        let step = if it.pos() > 0 { g.steps[p.start + it.pos() - 1] } else { Step { sym: 0 } }
+        if step.prec.tag != PREC_NONE {
+            let prec = if step.prec.tag == PREC_INT { "${step.prec.val}" } else { "'${g.text(step.prec.val.to_u32())}'" }
+            notes.push("(precedence: $prec")
+            if step.assoc != ASSOC_NONE { notes.push(if step.assoc == ASSOC_LEFT { ", associativity: Left" } else { ", associativity: Right" }) }
+            notes.push(")")
+        }
+        if p.needs_eof {
+            if notes.len() > 0 { notes.push("  ") }
+            notes.push("(reduces only at end of input)")
+        }
+        let n = scalar_count(line)
+        if n > longest { longest = n }
+        lines.push((line, notes))
+    }
+    lines.sort_by { x, y => x.0.cmp(y.0) }
+    for i in 0..lines.len() {
+        out.push("  ${i + 1}:")
+        out.push(lines[i].0)
+        if lines[i].1.len() > 0 {
+            for _ in 0..longest - scalar_count(lines[i].0) + 2 { out.push(" ") }
+            out.push(lines[i].1)
+        }
+        out.push("\n")
+    }
+
+    out.push("\nPossible resolutions:\n\n")
+    let n: u64 = 0
+    let shifting = rule_names(g, items, false)
+    let reducing = rule_names(g, items, true)
+    if involved.len() > 1 {
+        if shifting.len() > 0 {
+            n += 1
+            out.push("  $n:  Specify a higher precedence in ${joined(shifting, " and ")} than in the other rules.\n")
+        }
+        for it in items {
+            if it.pos() < g.prods[it.prod].len { continue }
+            n += 1
+            let name = g.text(g.variables[it.variable()].name)
+            out.push("  $n:  Specify a higher precedence in `$name` than in the other rules.\n")
+        }
+    }
+    if by_assoc {
+        n += 1
+        out.push("  $n:  Specify a left or right associativity in ${joined(reducing, ", ")}\n")
+    }
+    let names: Vec<str> = []
+    for s in involved { names.push("`${symbol_label(g, s)}`") }
+    n += 1
+    out.push("  $n:  Add a conflict for these rules: ${joined(names, ", ")}\n")
+    out
+}
+
+priv fn scalar_count(s: str) -> u64 {
+    let n: u64 = 0
+    for _ in s.chars() { n += 1 }
+    n
+}
+
+/// The variables of the finished or unfinished items, quoted.
+priv fn rule_names(g: Grammar, items: Vec<Item>, finished: bool) -> Vec<str> {
+    let out: Vec<str> = []
+    let last = NONE32
+    for it in items {
+        if (it.pos() == g.prods[it.prod].len) != finished || it.variable() == last { continue }
+        last = it.variable()
+        out.push("`${g.text(g.variables[last].name)}`")
+    }
+    out
+}

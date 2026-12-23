@@ -1,0 +1,84 @@
+namespace ts.gen
+
+/// Everything a parser for the grammar consists of.
+pub struct Tables {
+    pub parse: ParseTable
+    pub lex: LexTables
+}
+
+/// Build the tables of a prepared grammar.
+pub fn build_tables(mut g: Grammar, infos: Vec<VariableInfo>) -> Tables fails { GenError } {
+    let b = build_parse_table(mut g, infos)?
+    let t = std.mem.replace(mut b.table, ParseTable { actions: ActionPool.new(), sets: SetPool.new(0, 0) })
+    let facts = TokenFacts.new(g, b.items, t.states)
+    t.sets = std.mem.replace(mut b.items.sets, SetPool.new(0, 0))
+    let keywords = find_keywords(facts, g, t.sets)?
+    fill_error_state(mut t, g, facts, keywords)
+    find_symbols(mut t, g)
+    minimize_parse_table(mut t, g, facts, keywords)
+    let lex = build_lex_tables(mut t, g, facts, keywords)
+    find_external_states(mut t, g)
+    mark_fragile_tokens(mut t, facts)
+    if t.states.len() > 0xFFFF { reject("State count `${t.states.len()}` exceeds the max value 65535.")? }
+    Tables { parse: t, lex }
+}
+
+/// List the symbols the table uses. The word token comes right after the end of input, so that
+/// its number is small enough to be stored inside a node.
+priv fn find_symbols(mut t: ParseTable, g: Grammar) {
+    let used: Vec<bool> = Vec.filled(t.sets.columns().to_u64() + g.variables.len(), false)
+    for s in t.states {
+        for e in s.entries { used[t.sets.column(e.sym)] = true }
+        for x in s.gotos { used[t.sets.slot(x.sym)] = true }
+    }
+    t.symbols.push(SYM_END)
+    if g.word != SYM_NONE && is_terminal(g.word) && used[sym_index(g.word)] { t.symbols.push(g.word) }
+    for i in 0..used.len() {
+        let sym = if i < t.sets.columns() { t.sets.symbol(i.to_u32()) } else { sym_non_terminal(i - t.sets.columns().to_u64()) }
+        if used[i] && sym != SYM_END && sym != SYM_END_EXTRA && !(sym == g.word && is_terminal(sym)) { t.symbols.push(sym) }
+    }
+}
+
+/// Number the sets of external tokens that states accept. Set 0 has none.
+priv fn find_external_states(mut t: ParseTable, g: Grammar) {
+    t.external_states.push(0)
+    if g.externals.len() == 0 { return }
+    for i in 0..t.states.len() {
+        let row = t.sets.blank()
+        for e in t.states[i].entries {
+            if is_external(e.sym) { set_bit(mut row, t.sets.column(e.sym)) }
+            // The last external that is also this terminal.
+            let k = g.externals.len()
+            while k > 0 && is_terminal(e.sym) {
+                k -= 1
+                if g.externals[k].internal == e.sym {
+                    set_bit(mut row, t.sets.column(sym_external(k)))
+                    break
+                }
+            }
+        }
+        let set = t.sets.intern(row)
+        let at: u64 = 0
+        while at < t.external_states.len() && t.external_states[at] != set { at += 1 }
+        if at == t.external_states.len() { t.external_states.push(set) }
+        t.states[i].external_lex_state = at.to_u32()
+    }
+}
+
+/// A token cannot be reused in a state that has other tokens it could have been.
+priv fn mark_fragile_tokens(mut t: ParseTable, f: TokenFacts) {
+    for i in 0..t.states.len() {
+        let row = entry_row(t.sets, t.states[i])
+        for k in 0..t.states[i].entries.len() {
+            let e = t.states[i].entries[k]
+            if !is_terminal(e.sym) { continue }
+            let at = sym_index(e.sym).to_u64() * f.width
+            for w in 0..f.width {
+                if row[w] & f.overlapped_by[at + w] != 0 {
+                    t.states[i].entries[k].list = e.list & ~REUSABLE
+                    break
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,693 @@
+namespace ts.rt
+
+// Running queries. All patterns are matched at once, in one walk through the tree. Each way
+// that a pattern could still match is an `Attempt`.
+
+@derive(Copy)
+pub struct Captured {
+    pub node: Node
+    /// The number of the capture's name in `Query.captures`.
+    pub capture: u32
+}
+
+pub struct Match {
+    pub id: u32
+    pub pattern: u32
+    pub captures: Vec<Captured>
+}
+
+@derive(Copy)
+struct Attempt {
+    id: u32 = NONE
+    /// Its list of captures, or `NONE`.
+    list: u32 = NONE
+    /// Finished ones are numbered.
+    order: u32 = NONE
+    start_depth: u32
+    step: u32
+    pattern: u32
+    /// How many captures were reported already.
+    consumed: u32 = 0
+    needs_immediate: bool = true
+    /// Another one can still find more captures.
+    is_shadowed: bool = false
+    is_dead: bool = false
+    needs_parent: bool = false
+    did_skip: bool = false
+}
+
+pub struct QueryCursor {
+    cursor: Cursor
+    attempts: Vec<Attempt> = []
+    /// Matches to report. The first `heap_size` are a heap, ordered by their next capture.
+    finished: Vec<Attempt> = []
+    heap_size: u64 = 0
+
+    lists: Vec<Vec<Captured>> = []
+    is_free: Vec<bool> = []
+    free: Vec<u32> = []
+
+    depth: u32 = 0
+    next_id: u32 = 0
+    next_order: u32 = 0
+    is_visible: bool = true
+    is_ascending: bool = false
+    is_halted: bool = false
+
+    /// How many ways to match there can be at once. If there are more, matches get lost, and
+    /// `did_exceed_limit` is set.
+    pub limit: u32 = NONE
+    pub did_exceed_limit: bool = false
+    /// How deep in the tree a match can start.
+    pub max_start_depth: u32 = NONE
+    /// Only find matches with nodes that are partly in this range.
+    pub range: Range = EVERYTHING
+    /// Only look at nodes that are completely in this range.
+    pub containing: Range = EVERYTHING
+}
+
+/// Search a node for matches.
+pub fn QueryCursor.new(n: Node) -> QueryCursor { QueryCursor { cursor: Cursor.new(n) } }
+
+/// Only look at the bytes `start..end`.
+pub fn byte_range(start: u32, end: u32) -> Range { Range { start: Length { bytes: start }, end: Length { bytes: end, row: MAX, column: MAX } } }
+
+// ---- Lists of captures ------------------------------------------------------------------------------
+
+priv fn QueryCursor.len(c: QueryCursor, a: Attempt) -> u32 { if a.list == NONE { 0 } else { c.lists[a.list].len().to_u32() } }
+
+priv fn QueryCursor.acquire(mut c: QueryCursor) -> u32 {
+    if c.free.len() > 0 {
+        let id = c.free[c.free.len() - 1]
+        c.free.truncate(c.free.len() - 1)
+        c.is_free[id] = false
+        c.lists[id].clear()
+        return id
+    }
+    if c.lists.len() >= c.limit { return NONE }
+    c.lists.push([])
+    c.is_free.push(false)
+    c.lists.len().to_u32() - 1
+}
+
+priv fn QueryCursor.release(mut c: QueryCursor, id: u32) {
+    if id == NONE || c.is_free[id] { return }
+    c.is_free[id] = true
+    c.free.push(id)
+}
+
+// ---- Finished matches ----------------------------------------------------------------------------------
+
+priv fn QueryCursor.precedes(c: QueryCursor, i: u64, j: u64) -> bool {
+    let a = c.finished[i]
+    let b = c.finished[j]
+    if a.consumed >= c.len(a) { return false }
+    if b.consumed >= c.len(b) { return true }
+    let x = c.lists[a.list][a.consumed].node.start.bytes
+    let y = c.lists[b.list][b.consumed].node.start.bytes
+    if x != y { return x < y }
+    if a.pattern != b.pattern { return a.pattern < b.pattern }
+    a.order < b.order
+}
+
+priv fn QueryCursor.sift_down(mut c: QueryCursor, index: u64) {
+    let i = index
+    while true {
+        let first = i
+        for k in 2 * i + 1..2 * i + 3 {
+            if k < c.finished.len() && c.precedes(k, first) { first = k }
+        }
+        if first == i { break }
+        c.finished.swap(i, first)
+        i = first
+    }
+}
+
+priv fn QueryCursor.sift_up(mut c: QueryCursor, index: u64) {
+    let i = index
+    while i > 0 && c.precedes(i, (i - 1) / 2) {
+        c.finished.swap(i, (i - 1) / 2)
+        i = (i - 1) / 2
+    }
+}
+
+priv fn QueryCursor.heapify(mut c: QueryCursor) {
+    while c.heap_size < c.finished.len() {
+        c.sift_up(c.heap_size)
+        c.heap_size += 1
+    }
+}
+
+priv fn QueryCursor.remove_finished(mut c: QueryCursor, i: u64) {
+    if c.heap_size == 0 {
+        remove_at(mut c.finished, i)
+        return
+    }
+    let last = c.finished.len() - 1
+    c.finished[i] = c.finished[last]
+    c.finished.truncate(last)
+    if i < last {
+        if i > 0 && c.precedes(i, (i - 1) / 2) { c.sift_up(i) } else { c.sift_down(i) }
+    }
+    c.heap_size = last
+}
+
+priv fn QueryCursor.finish(mut c: QueryCursor, i: u64) {
+    let a = c.attempts[i]
+    a.order = c.next_order
+    c.next_order += 1
+    c.finished.push(a)
+}
+
+// ---- Attempts -------------------------------------------------------------------------------------------
+
+/// The attempt whose next capture comes first: its place, and the start and pattern of the
+/// capture. The last is whether it will certainly match. If `fallible`, only look at those that
+/// may not.
+priv fn QueryCursor.first_unfinished(mut c: QueryCursor, q: Query, t: Tree, fallible: bool) -> (u32, u32, u32, bool) {
+    let found: (u32, u32, u32, bool) = (NONE, NONE, NONE, false)
+    for i in 0..c.attempts.len() {
+        if c.attempts[i].is_dead { continue }
+        while c.attempts[i].consumed < c.len(c.attempts[i]) && c.is_before(t, c.lists[c.attempts[i].list][c.attempts[i].consumed].node) { c.attempts[i].consumed += 1 }
+        let a = c.attempts[i]
+        if a.consumed >= c.len(a) { continue }
+        let start = c.lists[a.list][a.consumed].node.start.bytes
+        if found.0 == NONE || start < found.1 || (start == found.1 && a.pattern < found.2) {
+            let s = q.steps[a.step]
+            if fallible && s.root_guaranteed { continue }
+            found = (i.to_u32(), start, a.pattern, s.root_guaranteed && !s.is_immediate)
+        }
+    }
+    found
+}
+
+/// Whether a node ends before the range.
+priv fn QueryCursor.is_before(c: QueryCursor, t: Tree, n: Node) -> bool {
+    let end = t.end(n)
+    end.bytes <= c.range.start.bytes || !c.range.start.point_before(end)
+}
+
+priv fn compare_nodes(t: Tree, a: Node, b: Node) -> i32 {
+    if a.same(b) { return 0 }
+    if a.start.bytes < b.start.bytes { return -1 }
+    if a.start.bytes > b.start.bytes { return 1 }
+    let x = t.end(a).bytes
+    let y = t.end(b).bytes
+    if x > y { -1 } else if x < y { 1 } else { 0 }
+}
+
+/// Whether the first has all captures of the second, and the other way round.
+priv fn QueryCursor.compare_captures(c: QueryCursor, t: Tree, a: Attempt, b: Attempt) -> (bool, bool) {
+    let left = true
+    let right = true
+    let i: u32 = 0
+    let j: u32 = 0
+    while i < c.len(a) && j < c.len(b) {
+        let x = c.lists[a.list][i]
+        let y = c.lists[b.list][j]
+        if x.node.same(y.node) && x.capture == y.capture {
+            i += 1
+            j += 1
+            continue
+        }
+        let order = compare_nodes(t, x.node, y.node)
+        if order <= 0 {
+            right = false
+            i += 1
+        }
+        if order >= 0 {
+            left = false
+            j += 1
+        }
+    }
+    (left && j == c.len(b), right && i == c.len(a))
+}
+
+priv fn QueryCursor.attempt_precedes(c: QueryCursor, a: Attempt, b: Attempt) -> bool {
+    if a.start_depth != b.start_depth { return a.start_depth < b.start_depth }
+    if a.pattern != b.pattern { return a.pattern < b.pattern }
+    let x = c.len(a)
+    let y = c.len(b)
+    if x == 0 || y == 0 { return x == 0 && y != 0 }
+    c.lists[a.list][0].node.start.bytes < c.lists[b.list][0].node.start.bytes
+}
+
+priv fn QueryCursor.sort_attempts(mut c: QueryCursor) {
+    for i in 1..c.attempts.len() {
+        let j = i
+        while j > 0 && c.attempt_precedes(c.attempts[j], c.attempts[j - 1]) {
+            c.attempts.swap(j, j - 1)
+            j -= 1
+        }
+    }
+}
+
+/// The depth a pattern starts at if one of its steps is here. The root's parent is at `MAX`.
+@overflow(wrap)
+priv fn QueryCursor.start_depth(c: QueryCursor, s: QueryStep) -> u32 { c.depth - s.depth }
+
+priv fn QueryCursor.add_attempt(mut c: QueryCursor, q: Query, e: Entry) {
+    let start_depth = c.start_depth(q.steps[e.step])
+    let i = c.attempts.len()
+    while i > 0 {
+        let a = c.attempts[i - 1]
+        if a.start_depth < start_depth { break }
+        if a.start_depth == start_depth {
+            if a.pattern == e.pattern && a.step == e.step { return }
+            if a.pattern <= e.pattern { break }
+        }
+        i -= 1
+    }
+    insert_at(mut c.attempts, i, Attempt { start_depth: start_depth & 0xFFFF, step: e.step, pattern: e.pattern, needs_parent: q.steps[e.step].depth == 1 })
+}
+
+/// Get a list for captures. If there are too many already, another attempt has to give up its
+/// own.
+priv fn QueryCursor.new_list(mut c: QueryCursor, q: Query, t: Tree, keep: u32) -> u32 {
+    let id = c.acquire()
+    if id != NONE { return id }
+    c.did_exceed_limit = true
+    let (i, _, _, _) = c.first_unfinished(q, t, true)
+    if i == NONE || i == keep { return NONE }
+    let taken = c.attempts[i].list
+    c.attempts[i].list = NONE
+    c.attempts[i].is_dead = true
+    c.lists[taken].clear()
+    taken
+}
+
+priv fn QueryCursor.capture(mut c: QueryCursor, q: Query, t: Tree, i: u64, s: QueryStep, n: Node) {
+    if c.attempts[i].is_dead { return }
+    if c.attempts[i].list == NONE {
+        let id = c.new_list(q, t, NONE)
+        c.attempts[i].list = id
+        if id == NONE {
+            c.attempts[i].is_dead = true
+            return
+        }
+    }
+    for id in s.captures {
+        if id == NONE { break }
+        c.lists[c.attempts[i].list].push(Captured { node: n, capture: id })
+    }
+}
+
+/// Try two ways. The new attempt is right after the old one.
+priv fn QueryCursor.fork(mut c: QueryCursor, q: Query, t: Tree, i: u64) -> bool {
+    let a = c.attempts[i]
+    if a.list != NONE {
+        let id = c.new_list(q, t, i.to_u32())
+        if id == NONE { return false }
+        let captures = c.lists[a.list].clone()
+        c.lists[id] = move captures
+        a.list = id
+    }
+    insert_at(mut c.attempts, i + 1, a)
+    true
+}
+
+priv fn QueryCursor.drop_attempt(mut c: QueryCursor, i: u64) {
+    c.release(c.attempts[i].list)
+    remove_at(mut c.attempts, i)
+}
+
+// ---- The walk ------------------------------------------------------------------------------------------------
+
+priv fn Range.intersects(a: Range, b: Range) -> bool {
+    let is_empty = a.start.bytes == a.end.bytes
+    (a.end.bytes > b.start.bytes || (is_empty && a.end.bytes == b.start.bytes))
+        && (b.start.point_before(a.end) || (is_empty && a.end.same_point(b.start)))
+        && a.start.bytes < b.end.bytes && a.start.point_before(b.end)
+}
+
+priv fn Range.is_within(a: Range, b: Range) -> bool {
+    a.start.bytes >= b.start.bytes && !a.start.point_before(b.start) && a.end.bytes <= b.end.bytes && !b.end.point_before(a.end)
+}
+
+priv fn QueryCursor.should_descend(c: QueryCursor, q: Query, t: Tree, is_in_range: bool) -> bool {
+    if is_in_range && c.depth < c.max_start_depth { return true }
+    for a in c.attempts {
+        let depth = q.steps[a.step].depth
+        if depth != DONE && a.start_depth + depth > c.depth { return true }
+    }
+    if c.depth >= c.max_start_depth || c.is_visible { return false }
+    let s = t.sub(c.cursor.node())
+    s.is(NAMED) || s.is(VISIBLE) || s.count == 0 || q.repeats.contains(s.sym)
+}
+
+/// Whether a match of a step may still fail after it.
+priv fn Query.is_fallible(q: Query, step: u32) -> bool {
+    let i = step + 1
+    while q.steps[i].is_pass_through { i += 1 }
+    let from = q.steps[step]
+    let s = q.steps[i]
+    s.depth != DONE && (s.depth > from.depth || (s.depth == from.depth && s.is_immediate)) && (!s.parent_guaranteed || from.sym == WILDCARD)
+}
+
+/// Walk on until there is a match, or, if `is_early`, an attempt that will certainly match.
+priv fn QueryCursor.advance(mut c: QueryCursor, q: Query, t: Tree, l: Language, is_early: bool) -> bool {
+    let at = Situation {}
+    let did_match = false
+    while true {
+        if c.is_halted {
+            for a in c.attempts.clone() { c.release(a.list) }
+            c.attempts.clear()
+        }
+        if did_match || c.is_halted { return did_match }
+
+        if c.is_ascending {
+            if c.is_visible && c.leave(q) { did_match = true }
+            match c.cursor.step_on(t, l) {
+                .Visible => {
+                    if !c.is_visible {
+                        c.depth += 1
+                        c.is_visible = true
+                    }
+                    c.is_ascending = false
+                }
+                .Hidden => {
+                    if c.is_visible {
+                        c.depth -= 1
+                        c.is_visible = false
+                    }
+                    c.is_ascending = false
+                }
+                .None => { if c.cursor.parent(t) { c.go_up() } else { c.is_halted = true } }
+            }
+            continue
+        }
+
+        let n = c.cursor.node()
+        let parent = c.cursor.parent_for_query(t, l)
+        let range = Range { start: n.start, end: t.end(n) }
+        let is_parent_in_range = true
+        let is_parent_error = false
+        if parent is .Some(p) {
+            is_parent_in_range = Range { start: p.start, end: t.end(p) }.intersects(c.range)
+            is_parent_error = t.symbol(l, p) == SYM_ERROR
+        }
+        let is_in_range = is_parent_in_range && range.intersects(c.range)
+        if c.is_visible && range.is_within(c.containing) {
+            c.cursor.status(t, l, mut at)
+            c.start_attempts(q, t.symbol(l, n), at, is_in_range, is_parent_in_range && !is_parent_error)
+            if c.visit(q, t, l, n, parent, at, is_early) { did_match = true }
+            c.sort_attempts()
+            if c.settle(q, t) { did_match = true }
+        }
+        if range.intersects(c.containing) && c.should_descend(q, t, is_in_range) {
+            let moved = c.cursor.step_in(t, l)
+            if moved != .None {
+                c.is_visible = moved == .Visible
+                if c.is_visible { c.depth += 1 }
+                continue
+            }
+        }
+        c.is_ascending = true
+    }
+    false
+}
+
+/// A hidden node has the depth of its parent, so this goes below 0 from hidden nodes in the root.
+@overflow(wrap)
+priv fn QueryCursor.go_up(mut c: QueryCursor) { c.depth -= 1 }
+
+/// Leave a node. Attempts for what is in it are over.
+priv fn QueryCursor.leave(mut c: QueryCursor, q: Query) -> bool {
+    let did_match = false
+    let kept: u64 = 0
+    for i in 0..c.attempts.len() {
+        let a = c.attempts[i]
+        let depth = q.steps[a.step].depth
+        if depth == DONE && (a.start_depth > c.depth || c.depth == 0) {
+            c.finish(i)
+            did_match = true
+        } else if depth != DONE && a.start_depth + depth > c.depth {
+            c.release(a.list)
+        } else {
+            c.attempts[kept] = a
+            kept += 1
+        }
+    }
+    c.attempts.truncate(kept)
+    did_match
+}
+
+priv fn QueryCursor.start_attempts(mut c: QueryCursor, q: Query, sym: u32, at: Situation, is_in_range: bool, can_match_siblings: bool) {
+    if sym != SYM_ERROR {
+        for i in 0..q.wildcards {
+            if q.steps[q.entries[i].step].supertype == 0 || at.supertypes.len() > 0 { c.start_attempt(q, q.entries[i], at, is_in_range, can_match_siblings) }
+        }
+    }
+    let (first, is_there) = q.find_entry(sym)
+    if !is_there { return }
+    let i = first
+    while i < q.entries.len() && q.entry_symbol(i) == sym {
+        c.start_attempt(q, q.entries[i], at, is_in_range, can_match_siblings)
+        i += 1
+    }
+}
+
+priv fn QueryCursor.start_attempt(mut c: QueryCursor, q: Query, e: Entry, at: Situation, is_in_range: bool, can_match_siblings: bool) {
+    let s = q.steps[e.step]
+    if (if e.is_rooted { is_in_range } else { can_match_siblings }) && (s.field == 0 || s.field == at.field) && c.start_depth(s) <= c.max_start_depth { c.add_attempt(q, e) }
+}
+
+/// Go on with all attempts that wait for a node at this depth.
+priv fn QueryCursor.visit(mut c: QueryCursor, q: Query, t: Tree, l: Language, n: Node, parent: Option<Node>, at: Situation, is_early: bool) -> bool {
+    let sym = t.symbol(l, n)
+    let is_named = t.is_named(l, n)
+    let is_missing = t.is_missing(n)
+    let did_match = false
+    let j: u64 = 0
+    while j < c.attempts.len() {
+        c.attempts[j].is_shadowed = false
+        let a = c.attempts[j]
+        let s = q.steps[a.step]
+        if a.start_depth + s.depth != c.depth {
+            j += 1
+            continue
+        }
+        let matches = if s.sym != WILDCARD { sym == s.sym && (!s.is_missing || is_missing) } else if s.is_missing { is_missing } else { sym != SYM_ERROR && (is_named || !s.is_named) }
+        let can_wait = at.has_later
+        if (s.is_immediate && is_named && !a.did_skip) || a.needs_immediate { can_wait = false }
+        if s.is_last_child && at.has_later_named { matches = false }
+        if s.supertype != 0 && !at.supertypes.contains(s.supertype) { matches = false }
+        if s.field != 0 {
+            if s.field != at.field { matches = false } else if !at.field_goes_on { can_wait = false }
+        }
+        if matches && s.negated != 0 {
+            let k = s.negated
+            while matches && q.negated[k] != 0 {
+                if t.child_by_field(l, n, q.negated[k]) is .Some(_) { matches = false }
+                k += 1
+            }
+        }
+        if !matches {
+            if can_wait { j += 1 } else { c.drop_attempt(j) }
+            continue
+        }
+
+        // A later sibling may match as well.
+        let copies: u64 = 0
+        if can_wait && (s.has_captures || q.is_fallible(a.step)) && c.fork(q, t, j) { copies += 1 }
+
+        if c.attempts[j].needs_parent {
+            if parent is .Some(p) {
+                c.attempts[j].needs_parent = false
+                let k = a.step - 1
+                while q.steps[k].is_dead_end || q.steps[k].is_pass_through || q.steps[k].depth > 0 { k -= 1 }
+                if q.steps[k].captures[0] != NONE { c.capture(q, t, j, q.steps[k], p) }
+            } else {
+                c.attempts[j].is_dead = true
+            }
+        }
+        if s.captures[0] != NONE { c.capture(q, t, j, s, n) }
+        if c.attempts[j].is_dead {
+            remove_at(mut c.attempts, j)
+            j += copies
+            continue
+        }
+
+        c.attempts[j].step += 1
+        let next = q.steps[a.step + 1]
+        c.attempts[j].needs_immediate = s.sym == WILDCARD && !s.is_named && next.is_immediate
+        c.attempts[j].did_skip = false
+        if is_early && next.root_guaranteed { did_match = true }
+
+        // Take all ways from here.
+        let end = j + 1
+        let k = j
+        while k < end {
+            let from = q.steps[c.attempts[k].step]
+            if from.other == NONE {
+                k += 1
+                continue
+            }
+            if from.is_dead_end {
+                c.attempts[k].step = from.other
+                continue
+            }
+            // Look at the step after it as well.
+            let again = from.is_pass_through
+            if again { c.attempts[k].step += 1 }
+            if !(from.other_is_skip && from.is_last_child && at.has_later_named) && c.fork(q, t, k) {
+                end += 1
+                copies += 1
+                let b = c.attempts[k + 1]
+                b.step = from.other
+                if from.is_pass_through { b.needs_immediate = true }
+                if from.other_is_skip {
+                    if !from.is_immediate {
+                        b.did_skip = q.steps[from.other].depth == from.depth
+                    } else if q.steps[c.attempts[k].step - 1].depth < from.depth {
+                        b.needs_immediate = true
+                    }
+                }
+                c.attempts[k + 1] = b
+            }
+            if !again { k += 1 }
+        }
+        j += 1 + copies
+    }
+    did_match
+}
+
+/// Drop attempts that are worse than others, and finish those that are done.
+priv fn QueryCursor.settle(mut c: QueryCursor, q: Query, t: Tree) -> bool {
+    let did_match = false
+    let j: u64 = 0
+    while j < c.attempts.len() {
+        if c.attempts[j].is_dead {
+            remove_at(mut c.attempts, j)
+            continue
+        }
+        let did_remove = false
+        let k = j + 1
+        while k < c.attempts.len() {
+            let a = c.attempts[j]
+            let b = c.attempts[k]
+            if a.start_depth != b.start_depth || a.pattern != b.pattern { break }
+            if c.len(a) > 0 && c.len(b) > 0 && c.lists[b.list][0].node.start.bytes >= t.end(c.lists[a.list][c.len(a) - 1].node).bytes { break }
+            let (has_b, has_a) = c.compare_captures(t, a, b)
+            if has_b {
+                if a.step == b.step && (b.needs_immediate || !a.needs_immediate) {
+                    c.drop_attempt(k)
+                    continue
+                }
+                c.attempts[k].is_shadowed = true
+            }
+            if has_a {
+                if a.step == b.step && (a.needs_immediate || !b.needs_immediate) {
+                    c.drop_attempt(j)
+                    did_remove = true
+                    break
+                }
+                c.attempts[j].is_shadowed = true
+            }
+            k += 1
+        }
+        if did_remove { continue }
+        if q.steps[c.attempts[j].step].depth == DONE && !c.attempts[j].is_shadowed {
+            c.finish(j)
+            remove_at(mut c.attempts, j)
+            did_match = true
+            continue
+        }
+        j += 1
+    }
+    did_match
+}
+
+// ---- Results -------------------------------------------------------------------------------------------------
+
+priv fn QueryCursor.result(c: QueryCursor, a: Attempt) -> Match { Match { id: a.id, pattern: a.pattern, captures: if a.list == NONE { [] } else { c.lists[a.list].clone() } } }
+
+/// The next match, in the order in which they end.
+pub fn QueryCursor.next_match(mut c: QueryCursor, q: Query, t: Tree, l: Language) -> Option<Match> {
+    if c.finished.len() == 0 && !c.advance(q, t, l, false) { return .None }
+    let first: u64 = 0
+    if c.heap_size > 0 {
+        c.heapify()
+        for i in 1..c.finished.len() {
+            if c.finished[i].order < c.finished[first].order { first = i }
+        }
+    }
+    let a = c.finished[first]
+    if a.id == NONE {
+        a.id = c.next_id
+        c.next_id += 1
+    }
+    let m = c.result(a)
+    c.release(a.list)
+    c.remove_finished(first)
+    .Some(m)
+}
+
+/// Do not report any more captures of a match.
+pub fn QueryCursor.remove_match(mut c: QueryCursor, id: u32) {
+    if c.heap_size > 0 { c.heapify() }
+    for i in 0..c.finished.len() {
+        if c.finished[i].id == id {
+            c.release(c.finished[i].list)
+            c.remove_finished(i)
+            return
+        }
+    }
+    for i in 0..c.attempts.len() {
+        if c.attempts[i].id == id {
+            c.drop_attempt(i)
+            return
+        }
+    }
+}
+
+/// The next capture in the order of the text: a match, and the place of the capture in it. The
+/// match may not have all its captures yet.
+pub fn QueryCursor.next_capture(mut c: QueryCursor, q: Query, t: Tree, l: Language) -> Option<(Match, u32)> {
+    while true {
+        c.heapify()
+        let (unfinished, byte, pattern, is_certain) = c.first_unfinished(q, t, false)
+
+        // Is there a finished one before it?
+        while c.finished.len() > 0 {
+            let a = c.finished[0]
+            if a.consumed >= c.len(a) {
+                c.release(a.list)
+                c.remove_finished(0)
+                c.heap_size = c.finished.len()
+                continue
+            }
+            let n = c.lists[a.list][a.consumed].node
+            if c.is_before(t, n) || n.start.bytes >= c.range.end.bytes || !n.start.point_before(c.range.end) {
+                c.finished[0].consumed += 1
+                c.sift_down(0)
+                continue
+            }
+            if n.start.bytes > byte || (n.start.bytes == byte && a.pattern >= pattern) { break }
+            if a.id == NONE {
+                a.id = c.next_id
+                c.next_id += 1
+            }
+            let m = c.result(a)
+            a.consumed += 1
+            c.finished[0] = a
+            c.sift_down(0)
+            return .Some((m, a.consumed - 1))
+        }
+        if is_certain {
+            let a = c.attempts[unfinished]
+            if a.id == NONE {
+                a.id = c.next_id
+                c.next_id += 1
+            }
+            let m = c.result(a)
+            a.consumed += 1
+            c.attempts[unfinished] = a
+            return .Some((m, a.consumed - 1))
+        }
+
+        if c.free.len() == 0 && c.lists.len() >= c.limit && unfinished != NONE { c.drop_attempt(unfinished.to_u64()) }
+        if !c.advance(q, t, l, true) && c.finished.len() == 0 { return .None }
+    }
+    .None
+}

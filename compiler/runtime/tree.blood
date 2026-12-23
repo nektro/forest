@@ -1,0 +1,463 @@
+namespace ts.rt
+
+/// A parsed text.
+pub struct Tree {
+    forest: Forest
+    root: u32
+    pub ranges: Vec<Range>
+}
+
+// ---- Nodes ---------------------------------------------------------------------------------------------
+
+/// A node of a tree. It is only valid together with the tree it is from.
+@derive(Copy)
+pub struct Node {
+    subtree: u32
+    /// Where its parent refers to it. No other node of the tree has the same.
+    slot: u32
+    pub start: Length
+    /// What its parent calls it, or 0.
+    alias: u32
+}
+
+pub fn Node.same(a: Node, b: Node) -> bool { a.slot == b.slot }
+
+/// The text's root node.
+pub fn Tree.root_node(t: Tree) -> Node { Node { subtree: t.root, slot: NONE, start: t.forest.nodes[t.root].padding, alias: 0 } }
+
+fn Tree.sub(t: Tree, n: Node) -> Subtree { t.forest.nodes[n.subtree] }
+
+pub fn Tree.end(t: Tree, n: Node) -> Length { n.start.plus(t.sub(n).size) }
+
+/// What kind of node it is. Symbols that look the same have the same number.
+pub fn Tree.symbol(t: Tree, l: Language, n: Node) -> u32 { l.info(if n.alias != 0 { n.alias } else { t.sub(n).sym }).public }
+
+pub fn Tree.kind(t: Tree, l: Language, n: Node) -> str { l.symbol_name(if n.alias != 0 { n.alias } else { t.sub(n).sym }) }
+
+pub fn Tree.is_named(t: Tree, l: Language, n: Node) -> bool { if n.alias != 0 { l.info(n.alias).named } else { t.sub(n).is(NAMED) } }
+
+/// Whether the node can be anywhere, such as a comment.
+pub fn Tree.is_extra(t: Tree, n: Node) -> bool { t.sub(n).is(EXTRA) }
+
+/// Whether the node is not in the text, but was needed to make sense of it.
+pub fn Tree.is_missing(t: Tree, n: Node) -> bool { t.sub(n).is(MISSING) }
+
+/// Whether the node holds what could not be parsed.
+pub fn Tree.is_error(t: Tree, n: Node) -> bool { t.sub(n).sym == SYM_ERROR }
+
+/// Whether there is an error somewhere in the node.
+pub fn Tree.has_error(t: Tree, n: Node) -> bool { t.is_error(n) || t.sub(n).error_cost() > 0 }
+
+pub fn Tree.child_count(t: Tree, n: Node) -> u32 { if t.sub(n).count == 0 { 0 } else { t.sub(n).visible_kids } }
+
+pub fn Tree.named_child_count(t: Tree, n: Node) -> u32 { if t.sub(n).count == 0 { 0 } else { t.sub(n).named_kids } }
+
+/// How many nodes there are in the node, with itself.
+pub fn Tree.descendant_count(t: Tree, n: Node) -> u32 { t.sub(n).visible_descendants + 1 }
+
+/// Goes through a node's children, also the hidden ones.
+@derive(Copy)
+struct Children {
+    first: u32
+    count: u32
+    production: u32
+    index: u32 = 0
+    structural: u32 = 0
+    at: Length
+}
+
+fn Tree.children(t: Tree, n: Node) -> Children {
+    let s = t.sub(n)
+    Children { first: s.first, count: s.count, production: s.production, at: n.start }
+}
+
+fn Children.is_done(c: Children) -> bool { c.index >= c.count }
+
+fn Children.next(mut c: Children, t: Tree, l: Language) -> Node {
+    let slot = c.first + c.index
+    let id = t.forest.kids[slot]
+    let s = t.forest.nodes[id]
+    let alias: u32 = 0
+    if !s.is(EXTRA) {
+        alias = l.alias(c.production, c.structural)
+        c.structural += 1
+    }
+    let start = if c.index > 0 { c.at.plus(s.padding) } else { c.at }
+    c.at = start.plus(s.size)
+    c.index += 1
+    Node { subtree: id, slot, start, alias }
+}
+
+fn Tree.is_relevant(t: Tree, l: Language, n: Node, anonymous: bool) -> bool {
+    if n.alias != 0 { return anonymous || l.info(n.alias).named }
+    let s = t.sub(n)
+    s.is(VISIBLE) && (anonymous || s.is(NAMED))
+}
+
+priv fn Tree.relevant_kids(t: Tree, n: Node, anonymous: bool) -> u32 { if anonymous { t.child_count(n) } else { t.named_child_count(n) } }
+
+priv fn Tree.nth_child(t: Tree, l: Language, n: Node, i: u32, anonymous: bool) -> Option<Node> {
+    let node = n
+    let left = i
+    while true {
+        let did_descend = false
+        let c = t.children(node)
+        while !c.is_done() {
+            let child = c.next(t, l)
+            if t.is_relevant(l, child, anonymous) {
+                if left == 0 { return .Some(child) }
+                left -= 1
+                continue
+            }
+            let count = t.relevant_kids(child, anonymous)
+            if left < count {
+                node = child
+                did_descend = true
+                break
+            }
+            left -= count
+        }
+        if !did_descend { return .None }
+    }
+    .None
+}
+
+pub fn Tree.child(t: Tree, l: Language, n: Node, i: u32) -> Option<Node> { t.nth_child(l, n, i, true) }
+
+pub fn Tree.named_child(t: Tree, l: Language, n: Node, i: u32) -> Option<Node> { t.nth_child(l, n, i, false) }
+
+/// The child of a node that is, or has in it, another node.
+pub fn Tree.child_with(t: Tree, l: Language, n: Node, inner: Node) -> Option<Node> {
+    let node = n
+    let end = t.end(inner).bytes
+    let is_empty = inner.start.bytes == end
+    while true {
+        let c = t.children(node)
+        while true {
+            if c.is_done() { return .None }
+            node = c.next(t, l)
+            if node.start.bytes > inner.start.bytes { return .None }
+            if node.slot == inner.slot { return .Some(node) }
+            // Several nodes can be where an empty one is.
+            if is_empty && c.at.bytes >= end && t.child_count(node) > 0 {
+                if t.child_with(l, node, inner) is .Some(child) { return .Some(if t.is_relevant(l, node, true) { node } else { child }) }
+            }
+            if (if is_empty { c.at.bytes > end } else { c.at.bytes >= end }) && t.child_count(node) > 0 { break }
+        }
+        if t.is_relevant(l, node, true) { return .Some(node) }
+    }
+    .None
+}
+
+pub fn Tree.parent(t: Tree, l: Language, n: Node) -> Option<Node> {
+    let node = t.root_node()
+    if node.slot == n.slot { return .None }
+    while true {
+        let .Some(next) = t.child_with(l, node, n) else { break }
+        if next.slot == n.slot { break }
+        node = next
+    }
+    .Some(node)
+}
+
+/// The first child with a field.
+pub fn Tree.child_by_field(t: Tree, l: Language, n: Node, field: u32) -> Option<Node> {
+    let node = n
+    while true {
+        if field == 0 || t.child_count(node) == 0 { return .None }
+        let map: Vec<FieldEntry> = []
+        for f in l.field_maps[t.sub(node).production] {
+            if f.field == field { map.push(f) }
+        }
+        if map.len() == 0 { return .None }
+        let k: u64 = 0
+        let c = t.children(node)
+        let goes_on = false
+        while !c.is_done() {
+            let child = c.next(t, l)
+            if t.is_extra(child) || c.structural - 1 < map[k].child { continue }
+            if map[k].inherited {
+                // The last one need not come back.
+                if k + 1 == map.len() {
+                    node = child
+                    goes_on = true
+                    break
+                }
+                if t.child_by_field(l, child, field) is .Some(found) { return .Some(found) }
+            } else if t.is_relevant(l, child, true) {
+                return .Some(child)
+            } else if t.child_count(child) > 0 {
+                return t.child(l, child, 0)
+            }
+            k += 1
+            if k == map.len() { return .None }
+        }
+        if !goes_on { return .None }
+    }
+    .None
+}
+
+/// The smallest node that spans the bytes `start..end`.
+pub fn Tree.descendant_for_bytes(t: Tree, l: Language, n: Node, start: u32, end: u32, anonymous: bool) -> Option<Node> {
+    if start > end { return .None }
+    let node = n
+    let found = n
+    while true {
+        let did_descend = false
+        let c = t.children(node)
+        while !c.is_done() {
+            let child = c.next(t, l)
+            let child_end = c.at.bytes
+            if child_end < end { continue }
+            if (if child.start.bytes == child_end { child_end < start } else { child_end <= start }) { continue }
+            if start < child.start.bytes { break }
+            node = child
+            if t.is_relevant(l, child, anonymous) { found = child }
+            did_descend = true
+            break
+        }
+        if !did_descend { break }
+    }
+    .Some(found)
+}
+
+priv fn Tree.ends_with_empty(t: Tree, tree: u32, slot: u32) -> bool {
+    let s = t.forest.nodes[tree]
+    let i = s.count
+    while i > 0 {
+        i -= 1
+        let kid = t.forest.kids[s.first + i]
+        if t.forest.nodes[kid].total_bytes() > 0 { return false }
+        if s.first + i == slot || t.ends_with_empty(kid, slot) { return true }
+    }
+    false
+}
+
+priv fn Tree.previous(t: Tree, l: Language, n: Node, anonymous: bool) -> Option<Node> {
+    let is_empty = t.sub(n).total_bytes() == 0
+    let end = t.end(n).bytes
+    let node = t.parent(l, n)
+    let earlier: Option<Node> = .None
+    let earlier_counts = false
+    while node is .Some(parent) {
+        let child_before: Option<Node> = .None
+        let child_counts = false
+        let around: Option<Node> = .None
+        let c = t.children(parent)
+        while !c.is_done() {
+            let child = c.next(t, l)
+            if child.slot == n.slot { break }
+            if c.at.bytes > end || (c.at.bytes == end && (!is_empty || t.ends_with_empty(child.subtree, n.slot))) {
+                around = .Some(child)
+                break
+            }
+            if t.is_relevant(l, child, anonymous) {
+                child_before = .Some(child)
+                child_counts = true
+            } else if t.relevant_kids(child, anonymous) > 0 {
+                child_before = .Some(child)
+                child_counts = false
+            }
+        }
+        if around is .Some(_) {
+            if child_before is .Some(_) {
+                earlier = child_before
+                earlier_counts = child_counts
+            }
+            node = around
+        } else if child_counts {
+            return child_before
+        } else if child_before is .Some(_) {
+            node = child_before
+        } else if earlier_counts {
+            return earlier
+        } else {
+            node = earlier
+            earlier = .None
+            earlier_counts = false
+        }
+    }
+    .None
+}
+
+priv fn Tree.following(t: Tree, l: Language, n: Node, anonymous: bool) -> Option<Node> {
+    let start = n.start.bytes
+    let end = t.end(n).bytes
+    let node = t.parent(l, n)
+    let later: Option<Node> = .None
+    let later_counts = false
+    while node is .Some(parent) {
+        let child_after: Option<Node> = .None
+        let child_counts = false
+        let around: Option<Node> = .None
+        let c = t.children(parent)
+        while !c.is_done() {
+            let child = c.next(t, l)
+            if c.at.bytes <= end { continue }
+            if (if start == end { child.start.bytes < start } else { child.start.bytes <= start }) {
+                if child.slot != n.slot { around = .Some(child) }
+            } else if t.is_relevant(l, child, anonymous) {
+                child_after = .Some(child)
+                child_counts = true
+                break
+            } else if t.relevant_kids(child, anonymous) > 0 {
+                child_after = .Some(child)
+                break
+            }
+        }
+        if around is .Some(_) {
+            if child_after is .Some(_) {
+                later = child_after
+                later_counts = child_counts
+            }
+            node = around
+        } else if child_counts {
+            return child_after
+        } else if child_after is .Some(_) {
+            node = child_after
+        } else if later_counts {
+            return later
+        } else {
+            node = later
+            later = .None
+        }
+    }
+    .None
+}
+
+pub fn Tree.next_sibling(t: Tree, l: Language, n: Node) -> Option<Node> { t.following(l, n, true) }
+
+pub fn Tree.next_named_sibling(t: Tree, l: Language, n: Node) -> Option<Node> { t.following(l, n, false) }
+
+pub fn Tree.previous_sibling(t: Tree, l: Language, n: Node) -> Option<Node> { t.previous(l, n, true) }
+
+pub fn Tree.previous_named_sibling(t: Tree, l: Language, n: Node) -> Option<Node> { t.previous(l, n, false) }
+
+// ---- Printing -----------------------------------------------------------------------------------------------
+
+@derive(Copy)
+struct Frame {
+    node: Node
+    field: u32
+    children: Children
+    is_shown: bool
+}
+
+/// Show a node and all named nodes in it as an S-expression.
+pub fn Tree.show(t: Tree, l: Language, n: Node) -> str {
+    let out = ""
+    let stack: Vec<Frame> = []
+    t.show_start(l, mut out, mut stack, n, 0, true)
+    while stack.len() > 0 {
+        let top = stack.len() - 1
+        if stack[top].children.is_done() {
+            if stack[top].is_shown { out.push(")") }
+            stack.truncate(top)
+            continue
+        }
+        let c = stack[top].children
+        let child = c.next(t, l)
+        stack[top].children = c
+        // Fields of hidden nodes are for their children.
+        let field: u32 = 0
+        if !t.is_extra(child) {
+            field = l.field_of(c.production, c.structural - 1)
+            if field == 0 && !stack[top].is_shown { field = stack[top].field }
+        }
+        t.show_start(l, mut out, mut stack, child, field, false)
+    }
+    out
+}
+
+priv fn Tree.show_start(t: Tree, l: Language, mut out: str, mut stack: Vec<Frame>, n: Node, field: u32, is_root: bool) {
+    let s = t.sub(n)
+    let is_shown = s.is(MISSING) || (if n.alias != 0 { l.info(n.alias).named } else { s.is(VISIBLE) && s.is(NAMED) })
+    if is_shown {
+        if !is_root {
+            out.push(" ")
+            if field != 0 { out.push("${l.fields[field]}: ") }
+        }
+        if s.sym == SYM_ERROR && s.count == 0 && s.size.bytes > 0 {
+            out.push("(UNEXPECTED ")
+            show_char(mut out, s.unexpected)
+        } else {
+            let name = t.kind(l, n)
+            if s.is(MISSING) {
+                out.push(if s.is(NAMED) || (n.alias != 0 && l.info(n.alias).named) { "(MISSING $name" } else { "(MISSING \"$name\"" })
+            } else {
+                out.push("($name")
+            }
+        }
+    } else if is_root {
+        let name = t.kind(l, n)
+        if s.count == 0 {
+            out.push(if s.is(NAMED) { "($name)" } else { "(\"$name\")" })
+            return
+        }
+        out.push("($name")
+    }
+    stack.push(Frame { node: n, field, children: t.children(n), is_shown })
+}
+
+priv fn show_char(mut out: str, c: i32) {
+    if c == INVALID {
+        out.push("INVALID")
+    } else if c == 0 {
+        out.push(r"'\0'")
+    } else if c == 10 {
+        out.push(r"'\n'")
+    } else if c == 9 {
+        out.push(r"'\t'")
+    } else if c == 13 {
+        out.push(r"'\r'")
+    } else if c >= 32 && c < 127 {
+        out.push("'")
+        out.push_scalar(c.to_u32())
+        out.push("'")
+    } else {
+        out.push("$c")
+    }
+}
+
+/// Show all named nodes with their places, one on each line.
+pub fn Tree.show_places(t: Tree, l: Language) -> str {
+    let out = ""
+    let stack: Vec<Frame> = []
+    let depth: u64 = 0
+    t.place_start(l, mut out, mut stack, t.root_node(), 0, mut depth)
+    while stack.len() > 0 {
+        let top = stack.len() - 1
+        if stack[top].children.is_done() {
+            if stack[top].is_shown && t.is_named(l, stack[top].node) { out.push(")") }
+            if stack[top].is_shown { depth -= 1 }
+            stack.truncate(top)
+            continue
+        }
+        let c = stack[top].children
+        let child = c.next(t, l)
+        stack[top].children = c
+        let field: u32 = 0
+        if !t.is_extra(child) {
+            field = l.field_of(c.production, c.structural - 1)
+            if field == 0 && !stack[top].is_shown { field = stack[top].field }
+        }
+        t.place_start(l, mut out, mut stack, child, field, mut depth)
+    }
+    out.push("\n")
+    out
+}
+
+priv fn Tree.place_start(t: Tree, l: Language, mut out: str, mut stack: Vec<Frame>, n: Node, field: u32, mut depth: u64) {
+    let is_shown = stack.len() == 0 || n.alias != 0 || t.sub(n).is(VISIBLE)
+    if is_shown {
+        if t.is_named(l, n) {
+            if out.len() > 0 { out.push("\n") }
+            for _ in 0..depth { out.push("  ") }
+            if field != 0 { out.push("${l.fields[field]}: ") }
+            let end = t.end(n)
+            out.push("(${t.kind(l, n)} [${n.start.row}, ${n.start.column}] - [${end.row}, ${end.column}]")
+        }
+        depth += 1
+    }
+    stack.push(Frame { node: n, field, children: t.children(n), is_shown })
+}

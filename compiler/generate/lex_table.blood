@@ -1,0 +1,305 @@
+namespace ts.gen
+
+@derive(Copy, Eq)
+pub struct Advance {
+    pub state: u32
+    /// The character belongs to the token, and does not only separate it from the last one.
+    pub in_token: bool
+}
+
+pub struct LexState {
+    /// The token that ends here, or `SYM_NONE`.
+    pub accept: u32 = SYM_NONE
+    /// Where the end of input leads, or `NONE32`.
+    pub eof: u32 = NONE32
+    /// Transition `i` is on the characters `chars[i]`.
+    pub chars: Vec<CharSet> = []
+    pub to: Vec<Advance> = []
+}
+
+pub struct LargeSet {
+    /// The token it is from, or `SYM_NONE` for the characters between tokens.
+    pub sym: u32
+    pub chars: CharSet
+}
+
+/// Sets with more ranges than this are written once and referred to.
+pub const MANY_RANGES: u64 = 8
+
+pub struct LexTables {
+    pub main: Vec<LexState>
+    pub keywords: Vec<LexState>
+    pub large: Vec<LargeSet>
+}
+
+struct Pending {
+    id: u32
+    /// NFA states.
+    from: Vec<u32>
+    eof: bool
+}
+
+struct LexBuilder {
+    states: Vec<LexState>
+    queue: Vec<Pending>
+    /// By NFA states, with a 1 appended if the end of input is valid.
+    ids: Map<Vec<u32>, u32>
+}
+
+priv fn LexBuilder.new() -> LexBuilder { LexBuilder { states: [], queue: [], ids: Map.new() } }
+
+/// Build the lexers, and set each parse state's lexer state.
+pub fn build_lex_tables(mut t: ParseTable, g: Grammar, f: TokenFacts, keywords: Vec<u64>) -> LexTables {
+    let keyword_states = if g.word != SYM_NONE {
+        let b = LexBuilder.new()
+        let _ = lex_state_for(mut b, g, t.sets, keywords)
+        std.mem.replace(mut b.states, [])
+    } else {
+        []
+    }
+
+    // States whose tokens do not get in each other's way share a lexer state.
+    let merged: Vec<Vec<u64>> = []
+    let users: Vec<u32> = []
+    let seen = SetPool.new(t.sets.terminals.to_u64(), t.sets.externals.to_u64())
+    let group_of_seen: Vec<u32> = [NONE32]
+    for s in t.states {
+        let all = entry_row(t.sets, s)
+        for c in t.sets.members(s.reserved) { set_bit(mut all, c) }
+        let row = t.sets.blank()
+        let members: Vec<u32> = []
+        push_bits(all, 0, mut members)
+        for c in members {
+            let sym = t.sets.symbol(c)
+            if is_terminal(sym) && test_bit(keywords, c) {
+                set_bit(mut row, t.sets.column(g.word))
+            } else if is_terminal(sym) || sym == SYM_END {
+                set_bit(mut row, c)
+            }
+        }
+        let id = seen.intern(row)
+        while group_of_seen.len() <= id { group_of_seen.push(NONE32) }
+        if group_of_seen[id] == NONE32 {
+            let k: u64 = 0
+            while k < merged.len() && !(goes_with(f, t.sets, merged[k], row) && goes_with(f, t.sets, row, merged[k])) { k += 1 }
+            if k == merged.len() {
+                merged.push(row)
+            } else {
+                for w in 0..row.len() { merged[k][w] |= row[w] }
+            }
+            group_of_seen[id] = k.to_u32()
+        }
+        users.push(group_of_seen[id])
+    }
+
+    let b = LexBuilder.new()
+    let entry: Vec<u32> = []
+    for row in merged { entry.push(lex_state_for(mut b, g, t.sets, row)) }
+    let states = std.mem.replace(mut b.states, [])
+    let moved = minimize_lex_table(mut states)
+    let sorted = sort_lex_states(mut states)
+    for i in 0..t.states.len() { t.states[i].lex_state = sorted[moved[entry[users[i]]]] }
+
+    LexTables { main: states, keywords: keyword_states, large: large_sets(g, t.sets) }
+}
+
+/// Whether the terminals that only `row` has can be looked for together with those of `other`.
+priv fn goes_with(f: TokenFacts, sets: SetPool, row: Vec<u64>, other: Vec<u64>) -> bool {
+    for w in 0..row.len() {
+        let word = row[w] & ~other[w]
+        while word != 0 {
+            let i = w * 64 + word.trailing_zeros()
+            word &= word - 1
+            if i >= sets.terminals { return true }
+            let at = i * f.width
+            for k in 0..f.width {
+                if f.apart[at + k] & other[k] != 0 { return false }
+            }
+        }
+    }
+    true
+}
+
+/// The lexer state that looks for the tokens of a row.
+priv fn lex_state_for(mut b: LexBuilder, g: Grammar, sets: SetPool, row: Vec<u64>) -> u32 {
+    let from: Vec<u32> = []
+    let eof = false
+    let members: Vec<u32> = []
+    push_bits(row, 0, mut members)
+    for c in members {
+        if c < sets.terminals { from.push(g.tokens[c].start_state) } else { eof = true }
+    }
+    let id = add_lex_state(mut b, g, from, eof)
+    let at: u64 = 0
+    while at < b.queue.len() {
+        let p = std.mem.replace(mut b.queue[at], Pending { id: 0, from: [], eof: false })
+        at += 1
+        fill_lex_state(mut b, g, p)
+    }
+    b.queue.clear()
+    id
+}
+
+priv fn add_lex_state(mut b: LexBuilder, g: Grammar, from: Vec<u32>, eof: bool) -> u32 {
+    let ids = g.nfa.closure(from)
+    let key = ids.clone()
+    key.push(if eof { 1u32 } else { 0u32 })
+    if b.ids.lookup(key) is .Some(id) { return id }
+    let id = b.states.len().to_u32()
+    b.states.push(LexState {})
+    b.ids.insert(key, id)
+    b.queue.push(Pending { id, from: ids, eof })
+    id
+}
+
+priv fn fill_lex_state(mut b: LexBuilder, g: Grammar, p: Pending) {
+    let done = NONE32
+    let done_prec: i32 = 0
+    for id in p.from {
+        let s = g.nfa.states[id]
+        if s.kind != .Accept { continue }
+        if done != NONE32 && prefer_token(g, done_prec, done, s.prec, s.a) { continue }
+        done = s.a
+        done_prec = s.prec
+    }
+    let transitions = g.nfa.transitions(p.from)
+    let any_sep = g.nfa.any_separator(p.from)
+    let state = LexState {}
+    if p.eof { state.eof = add_lex_state(mut b, g, [], false) }
+    for t in transitions {
+        if done != NONE32 && !prefer_transition(g, t, done, done_prec, any_sep) { continue }
+        let to = add_lex_state(mut b, g, t.states, p.eof && t.is_sep)
+        state.chars.push(t.chars.clone())
+        state.to.push(Advance { state: to, in_token: !t.is_sep })
+    }
+    if done != NONE32 {
+        state.accept = sym_terminal(done.to_u64())
+    } else if transitions.len() == 0 {
+        // Nothing is left to read: this is the end of input.
+        state.accept = SYM_END
+    }
+    b.states[p.id] = move state
+}
+
+/// Merge states that do the same. Returns the new id of each.
+priv fn minimize_lex_table(mut states: Vec<LexState>) -> Vec<u32> {
+    let groups: Vec<Vec<u32>> = []
+    let group_of: Vec<u32> = []
+    let by_shape: Map<Vec<u32>, u32> = Map.new()
+    for i in 0..states.len() {
+        let shape: Vec<u32> = [if i == 0 { 1u32 } else { 0u32 }, states[i].accept, if states[i].eof == NONE32 { 0u32 } else { 1u32 }]
+        for k in 0..states[i].to.len() {
+            shape.push(states[i].chars[k].b.len().to_u32() * 2 + (if states[i].to[k].in_token { 1u32 } else { 0u32 }))
+            shape.append_copy(states[i].chars[k].b)
+        }
+        let k = groups.len().to_u32()
+        if by_shape.lookup(shape) is .Some(known) {
+            k = known
+        } else {
+            by_shape.insert(shape, k)
+            groups.push([])
+        }
+        groups[k].push(i.to_u32())
+        group_of.push(k)
+    }
+    while split_groups(mut groups, mut group_of, 1, { x, ids => lex_signature(states[x], ids) }, { x, y, ids => lex_states_differ(states[x], states[y], ids) }) {}
+    let out: Vec<LexState> = []
+    for group in groups {
+        let state = std.mem.replace(mut states[group[0]], LexState {})
+        move_lex_state(mut state, group_of)
+        out.push(move state)
+    }
+    states = move out
+    group_of
+}
+
+priv fn move_lex_state(mut s: LexState, new_ids: Vec<u32>) {
+    for i in 0..s.to.len() { s.to[i].state = new_ids[s.to[i].state] }
+    if s.eof != NONE32 { s.eof = new_ids[s.eof] }
+}
+
+priv fn lex_signature(s: LexState, group_of: Vec<u32>) -> u64 {
+    let h: u64 = 4
+    for a in s.to { h = stir(h, group_of[a.state].to_u64()) }
+    h
+}
+
+priv fn lex_states_differ(x: LexState, y: LexState, group_of: Vec<u32>) -> bool {
+    for i in 0..x.to.len() {
+        if group_of[x.to[i].state] != group_of[y.to[i].state] { return true }
+    }
+    false
+}
+
+/// Put the states, apart from the first, in an order that only depends on what they do.
+/// Returns the new id of each.
+priv fn sort_lex_states(mut states: Vec<LexState>) -> Vec<u32> {
+    let order: Vec<u32> = []
+    for i in 1..states.len() { order.push(i.to_u32()) }
+    order.sort_by { x, y => lex_state_order(states[x], states[y]) }
+    let new_ids: Vec<u32> = Vec.filled(states.len(), 0)
+    for i in 0..order.len() { new_ids[order[i]] = (i + 1).to_u32() }
+    let out: Vec<LexState> = []
+    for i in 0..states.len() {
+        let old = if i == 0 { 0u32 } else { order[i - 1] }
+        let state = std.mem.replace(mut states[old], LexState {})
+        move_lex_state(mut state, new_ids)
+        out.push(move state)
+    }
+    states = move out
+    new_ids
+}
+
+priv fn lex_state_order(x: LexState, y: LexState) -> Ordering {
+    if x.accept != y.accept {
+        // No token comes first.
+        if x.accept == SYM_NONE { return .Less }
+        if y.accept == SYM_NONE { return .Greater }
+        return x.accept.cmp(y.accept)
+    }
+    if x.eof != y.eof {
+        if x.eof == NONE32 { return .Less }
+        if y.eof == NONE32 { return .Greater }
+        return x.eof.cmp(y.eof)
+    }
+    let i: u64 = 0
+    while i < x.to.len() && i < y.to.len() {
+        let by_chars = x.chars[i].order(y.chars[i])
+        if by_chars != .Equal { return by_chars }
+        if x.to[i].state != y.to[i].state { return x.to[i].state.cmp(y.to[i].state) }
+        if x.to[i].in_token != y.to[i].in_token { return if y.to[i].in_token { .Less } else { .Greater } }
+        i += 1
+    }
+    x.to.len().cmp(y.to.len())
+}
+
+/// The large character sets that the tokens use.
+priv fn large_sets(g: Grammar, sets: SetPool) -> Vec<LargeSet> {
+    let out: Vec<LargeSet> = []
+    for i in 0..g.tokens.len() {
+        let b = LexBuilder.new()
+        let row = sets.blank()
+        set_bit(mut row, i.to_u32())
+        let _ = lex_state_for(mut b, g, sets, row)
+        for s in b.states {
+            let in_token = CharSet.new()
+            for k in 0..s.to.len() {
+                if s.to[k].in_token {
+                    in_token = in_token.union(s.chars[k])
+                } else {
+                    add_large(mut out, SYM_NONE, s.chars[k])
+                }
+            }
+            add_large(mut out, sym_terminal(i), in_token)
+        }
+    }
+    out
+}
+
+priv fn add_large(mut out: Vec<LargeSet>, sym: u32, chars: CharSet) {
+    if chars.range_count() <= MANY_RANGES { return }
+    for x in out {
+        if x.chars == chars { return }
+    }
+    out.push(LargeSet { sym, chars: chars.clone() })
+}

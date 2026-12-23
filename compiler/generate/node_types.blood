@@ -1,0 +1,604 @@
+namespace ts.gen
+
+// A child type is a `u64`: a symbol, or `CHILD_ALIASED | alias`. Integer order puts plain
+// symbols first. A node type, by which nodes are known from outside, is an alias `u32`.
+
+const CHILD_ALIASED: u64 = 0x1_0000_0000
+
+/// How many children there can be.
+@derive(Copy, Eq)
+pub struct Quantity {
+    pub exists: bool = false
+    pub required: bool = false
+    pub multiple: bool = false
+}
+
+const ONE: Quantity = Quantity { exists: true, required: true }
+
+priv fn append(mut q: Quantity, other: Quantity) {
+    if !other.exists { return }
+    if q.exists || other.multiple { q.multiple = true }
+    if other.required { q.required = true }
+    q.exists = true
+}
+
+/// Allow for `other` as well. Tells whether that changed anything.
+priv fn widen(mut q: Quantity, other: Quantity) -> bool {
+    let old = q
+    q.exists = q.exists || other.exists
+    q.required = q.required && other.required
+    q.multiple = q.multiple || other.multiple
+    q != old
+}
+
+pub struct FieldInfo {
+    pub name: u32 = 0
+    pub quantity: Quantity = ONE
+    /// Child types, in order.
+    pub types: Vec<u64> = []
+}
+
+pub struct VariableInfo {
+    pub fields: Vec<FieldInfo> = []
+    pub children: FieldInfo = FieldInfo {}
+    pub bare: FieldInfo = FieldInfo {}
+    pub multi_step: bool = false
+}
+
+priv fn field_at(mut fields: Vec<FieldInfo>, name: u32) -> u64 {
+    for i in 0..fields.len() {
+        if fields[i].name == name { return i }
+    }
+    fields.push(FieldInfo { name })
+    fields.len() - 1
+}
+
+priv fn add_type(mut types: Vec<u64>, t: u64) -> bool {
+    let lo: u64 = 0
+    let hi = types.len()
+    while lo < hi {
+        let mid = (lo + hi) / 2
+        if types[mid] < t { lo = mid + 1 } else { hi = mid }
+    }
+    if lo < types.len() && types[lo] == t { return false }
+    types.push(t)
+    let i = types.len() - 1
+    while i > lo {
+        types[i] = types[i - 1]
+        i -= 1
+    }
+    types[lo] = t
+    true
+}
+
+priv fn add_types(mut types: Vec<u64>, more: Vec<u64>) -> bool {
+    let changed = false
+    for t in more {
+        if add_type(mut types, t) { changed = true }
+    }
+    changed
+}
+
+priv fn child_type(g: Grammar, s: Step) -> u64 {
+    let alias = if s.alias != 0 { s.alias } else { g.default_aliases.lookup(s.sym) ?? 0 }
+    if alias != 0 { CHILD_ALIASED | alias.to_u64() } else { s.sym.to_u64() }
+}
+
+priv fn child_kind(g: Grammar, t: u64) -> VarKind {
+    if t >= CHILD_ALIASED { return alias_kind(t.to_u32()) }
+    let s = t.to_u32()
+    if has(g.supertypes, s) { return .Named }
+    if g.is_inlined(s) { return .Hidden }
+    g.sym_var_kind(s)
+}
+
+/// The kind a symbol was declared with.
+pub fn Grammar.sym_var_kind(g: Grammar, s: u32) -> VarKind {
+    let i = sym_index(s)
+    let kind = sym_kind(s)
+    if kind == KIND_NON_TERMINAL { return g.variables[i].kind }
+    if kind == KIND_TERMINAL { return g.tokens[i].kind }
+    if kind == KIND_EXTERNAL { return g.externals[i].kind }
+    .Hidden
+}
+
+/// The name of a symbol, as an interned string.
+pub fn Grammar.sym_name_id(g: Grammar, s: u32) -> u32 {
+    let i = sym_index(s)
+    let kind = sym_kind(s)
+    if kind == KIND_NON_TERMINAL { return g.variables[i].name }
+    if kind == KIND_TERMINAL { return g.tokens[i].name }
+    if kind == KIND_EXTERNAL { return g.externals[i].name }
+    STR_END
+}
+
+priv fn is_shown(g: Grammar, t: u64) -> bool { child_kind(g, t).is_visible() }
+
+/// Work out what children and fields each variable's nodes can have.
+pub fn variable_infos(g: Grammar) -> Vec<VariableInfo> fails { GenError } {
+    let aliases = aliases_by_symbol(g)
+    for s in g.supertypes {
+        let name = g.variables[sym_index(s)].name
+        for list in aliases.values_view() {
+            if has(list, alias_new(name, true)) {
+                let shown = g.text(name)
+                reject("Named alias `$shown` conflicts with a supertype of the same name.")?
+            }
+        }
+    }
+
+    // A hidden child passes its own children on, so repeat until nothing changes.
+    let infos: Vec<VariableInfo> = []
+    for _ in g.variables { infos.push(VariableInfo {}) }
+    let initialized = false
+    let changed = true
+    while changed {
+        changed = false
+        for i in 0..g.variables.len() {
+            let info = infos[i].clone()
+            if update_info(g, infos, i, mut info, initialized) { changed = true }
+            infos[i] = move info
+        }
+        initialized = true
+    }
+
+    for s in g.supertypes {
+        if !infos[sym_index(s)].multi_step { continue }
+        let v = g.variables[sym_index(s)]
+        let name = g.text(v.name)
+        let message = "Supertypes must have a single visible child, but `$name` can have multiple."
+        for p in v.first..v.last {
+            if g.prods[p].len != 1 { continue }
+            let step = g.steps[g.prods[p].start]
+            if is_non_terminal(step.sym) && !is_shown(g, child_type(g, step)) && !has(g.supertypes, step.sym) && infos[sym_index(step.sym)].multi_step {
+                let child = g.sym_name(step.sym)
+                message.push(" The hidden child `$child` can expand into multiple nodes. Consider making `$child` visible.")
+                break
+            }
+        }
+        reject(message)?
+    }
+
+    for s in g.supertypes { keep_shown(g, mut infos[sym_index(s)].children.types) }
+    for i in 0..infos.len() {
+        let fields: Vec<FieldInfo> = []
+        for f in infos[i].fields {
+            let kept = f.clone()
+            keep_shown(g, mut kept.types)
+            if kept.types.len() > 0 { fields.push(move kept) }
+        }
+        infos[i].fields = move fields
+        keep_shown(g, mut infos[i].bare.types)
+    }
+    infos
+}
+
+priv fn keep_shown(g: Grammar, mut types: Vec<u64>) {
+    let kept: Vec<u64> = []
+    for t in types {
+        if is_shown(g, t) { kept.push(t) }
+    }
+    types = move kept
+}
+
+priv fn update_info(g: Grammar, infos: Vec<VariableInfo>, index: u64, mut info: VariableInfo, initialized: bool) -> bool {
+    let changed = false
+    let v = g.variables[index]
+    for p in v.first..v.last {
+        let prod = g.prods[p]
+        // Quantities are per production, by index into `info.fields`.
+        let quantities: Vec<Quantity> = []
+        let children = Quantity {}
+        let bare = Quantity {}
+        let complete = true
+        if prod.len > 1 { info.multi_step = true }
+        for k in prod.start..prod.start + prod.len {
+            let step = g.steps[k]
+            let t = child_type(g, step)
+            let hidden = !is_shown(g, t) && !has(g.supertypes, step.sym)
+            let passes_on = hidden && is_non_terminal(step.sym)
+            if add_type(mut info.children.types, t) { changed = true }
+            if !hidden { append(mut children, ONE) }
+            if step.field != 0 {
+                let f = field_at(mut info.fields, step.field)
+                while quantities.len() < info.fields.len() { quantities.push(Quantity {}) }
+                if add_type(mut info.fields[f].types, t) { changed = true }
+                if passes_on {
+                    let j = sym_index(step.sym)
+                    if add_types(mut info.fields[f].types, infos[j].children.types) { changed = true }
+                    append(mut quantities[f], infos[j].children.quantity)
+                } else {
+                    append(mut quantities[f], ONE)
+                }
+            } else if child_kind(g, t) == .Named {
+                append(mut bare, ONE)
+                if add_type(mut info.bare.types, t) { changed = true }
+            }
+            if passes_on {
+                let j = sym_index(step.sym)
+                if infos[j].multi_step { info.multi_step = true }
+                for inner in infos[j].fields {
+                    let f = field_at(mut info.fields, inner.name)
+                    while quantities.len() < info.fields.len() { quantities.push(Quantity {}) }
+                    append(mut quantities[f], inner.quantity)
+                    if add_types(mut info.fields[f].types, inner.types) { changed = true }
+                }
+                append(mut children, infos[j].children.quantity)
+                if add_types(mut info.children.types, infos[j].children.types) { changed = true }
+                if step.field == 0 && infos[j].bare.types.len() > 0 {
+                    append(mut bare, infos[j].bare.quantity)
+                    if add_types(mut info.bare.types, infos[j].bare.types) { changed = true }
+                }
+            }
+            if sym_index(step.sym).to_u64() >= index && !initialized { complete = false }
+        }
+        if complete {
+            if widen(mut info.children.quantity, children) { changed = true }
+            if widen(mut info.bare.quantity, bare) { changed = true }
+            for f in 0..info.fields.len() {
+                if widen(mut info.fields[f].quantity, if f < quantities.len() { quantities[f] } else { Quantity {} }) { changed = true }
+            }
+        }
+    }
+    changed
+}
+
+/// The aliases each used symbol appears under, in order, with 0 for its own name.
+priv fn aliases_by_symbol(g: Grammar) -> Map<u32, Vec<u32>> {
+    let seen: Set<u64> = Set.new()
+    let out: Map<u32, Vec<u32>> = Map.new()
+    g.default_aliases.for_each { s, alias =>
+        if seen.insert((s.to_u64() << 32u64) | alias.to_u64()) { out.push_entry(s, alias) }
+    }
+    for s in g.extras {
+        if !g.default_aliases.contains(s) && seen.insert(s.to_u64() << 32u64) { out.push_entry(s, 0) }
+    }
+    for v in g.variables {
+        for p in v.first..v.last {
+            for k in g.prods[p].start..g.prods[p].start + g.prods[p].len {
+                let step = g.steps[k]
+                let alias = if step.alias != 0 { step.alias } else { g.default_aliases.lookup(step.sym) ?? 0 }
+                if seen.insert((step.sym.to_u64() << 32u64) | alias.to_u64()) { out.push_entry(step.sym, alias) }
+            }
+        }
+    }
+    out.insert(sym_non_terminal(0), [0])
+    for i in 0..out.len() {
+        out.with_value_mut(i) { mut list => list.sort() }
+    }
+    out
+}
+
+// ---- node-types.json ----------------------------------------------------------------------
+
+struct FieldJson {
+    name: u32 = 0
+    multiple: bool = false
+    required: bool = true
+    types: Vec<u32> = []
+}
+
+struct NodeJson {
+    type: u32
+    root: bool = false
+    extra: bool = false
+    has_fields: bool = false
+    fields: Vec<FieldJson> = []
+    has_children: bool = false
+    children: FieldJson = FieldJson {}
+    has_subtypes: bool = false
+    subtypes: Vec<u32> = []
+}
+
+struct NodeTable {
+    nodes: Vec<NodeJson> = []
+    index: Map<u32, u64>
+    extras: Set<u32>
+}
+
+priv fn sort_types(g: Grammar, mut types: Vec<u32>) {
+    types.sort_by { a, b =>
+        let x: view str = g.rules.strs.names[alias_value(a)]
+        let y: view str = g.rules.strs.names[alias_value(b)]
+        if x == y { (a & 1).cmp(b & 1) } else { x.cmp(y) }
+    }
+    types.dedup()
+}
+
+/// The node type of a symbol under an alias, or under its own name.
+priv fn node_type(g: Grammar, s: u32, alias: u32) -> u32 {
+    if alias != 0 { return alias }
+    alias_new(g.sym_name_id(s), g.sym_var_kind(s) != .Anonymous)
+}
+
+priv fn child_node_type(g: Grammar, t: u64) -> u32 {
+    if t >= CHILD_ALIASED { return t.to_u32() }
+    node_type(g, t.to_u32(), g.default_aliases.lookup(t.to_u32()) ?? 0)
+}
+
+priv fn add_info(g: Grammar, mut json: FieldJson, info: FieldInfo) {
+    if info.types.len() == 0 {
+        json.required = false
+        return
+    }
+    json.multiple = json.multiple || info.quantity.multiple
+    json.required = json.required && info.quantity.required
+    for t in info.types { json.types.push(child_node_type(g, t)) }
+    sort_types(g, mut json.types)
+}
+
+/// The text of `node-types.json`, without a final line break.
+pub fn node_types_json(g: Grammar, infos: Vec<VariableInfo>) -> str fails { GenError } {
+    let aliases = aliases_by_symbol(g)
+    let t = NodeTable { index: Map.new(), extras: Set.new() }
+    for s in g.extras {
+        for a in aliases.lookup(s) ?? [] { let _ = t.extras.insert(node_type(g, s, a)) }
+    }
+
+    // Supertypes and their subtypes.
+    let subtypes: Vec<(u32, Vec<u32>)> = []
+    for i in 0..infos.len() {
+        if !has(g.supertypes, sym_non_terminal(i)) { continue }
+        let types: Vec<u32> = []
+        for c in infos[i].children.types { types.push(child_node_type(g, c)) }
+        sort_types(g, mut types)
+        let id = alias_new(g.variables[i].name, true)
+        if types.len() > 0 { subtypes.push((id, types.clone())) }
+        t.index.insert(id, t.nodes.len())
+        t.nodes.push(NodeJson { type: id, extra: t.extras.contains(id), has_subtypes: true, subtypes: move types })
+    }
+
+    for i in 0..infos.len() {
+        let symbol = sym_non_terminal(i)
+        let kind = g.variables[i].kind
+        if g.is_inlined(symbol) { continue }
+        for alias in aliases.lookup(symbol) ?? [] {
+            if alias == 0 && (has(g.supertypes, symbol) || !kind.is_visible()) { continue }
+            let id = if alias != 0 { alias } else { alias_new(g.variables[i].name, kind == .Named) }
+            let existed = t.index.contains(id)
+            let at = t.index.lookup(id) ?? t.nodes.len()
+            if !existed {
+                t.index.insert(id, at)
+                t.nodes.push(NodeJson { type: id, root: i == 0, extra: t.extras.contains(id), has_fields: true, has_children: true })
+            }
+            let old_count = t.nodes[at].fields.len()
+            for info in infos[i].fields {
+                let f = json_field_at(mut t.nodes[at].fields, info.name)
+                // A field that another rule with this name lacks cannot be required.
+                if f >= old_count && existed { t.nodes[at].fields[f].required = false }
+                add_info(g, mut t.nodes[at].fields[f], info)
+            }
+            for f in 0..old_count {
+                let present = false
+                for info in infos[i].fields {
+                    if info.name == t.nodes[at].fields[f].name { present = true }
+                }
+                if !present { t.nodes[at].fields[f].required = false }
+            }
+            add_info(g, mut t.nodes[at].children, infos[i].bare)
+        }
+    }
+
+    // Name a supertype instead of all of its subtypes, starting with the innermost ones.
+    let order = subtype_order(g, subtypes)?
+    for n in 0..t.nodes.len() {
+        if t.nodes[n].children.types.len() == 0 { t.nodes[n].has_children = false }
+        for at in order {
+            collapse(mut t.nodes[n].children.types, subtypes[at].0, subtypes[at].1)
+            for f in 0..t.nodes[n].fields.len() { collapse(mut t.nodes[n].fields[f].types, subtypes[at].0, subtypes[at].1) }
+        }
+    }
+
+    for i in 0..g.tokens.len() { add_token(g, mut t, aliases, sym_terminal(i)) }
+    for i in 0..g.externals.len() { add_token(g, mut t, aliases, sym_external(i)) }
+
+    let sorted: Vec<u32> = []
+    for i in 0..t.nodes.len() { sorted.push(i.to_u32()) }
+    sorted.sort_by { a, b =>
+        let ra = node_rank(t.nodes[a])
+        let rb = node_rank(t.nodes[b])
+        let x: view str = g.rules.strs.names[alias_value(t.nodes[a].type)]
+        let y: view str = g.rules.strs.names[alias_value(t.nodes[b].type)]
+        if ra != rb { ra.cmp(rb) } else if x == y { (t.nodes[a].type & 1).cmp(t.nodes[b].type & 1) } else { x.cmp(y) }
+    }
+    let out: Vec<u8> = []
+    if sorted.len() == 0 { return "[]" }
+    out.push_str("[")
+    for i in 0..sorted.len() {
+        out.push_str(if i > 0 { ",\n  {" } else { "\n  {" })
+        write_node(g, mut out, t.nodes[sorted[i]])
+        out.push_str("\n  }")
+    }
+    out.push_str("\n]")
+    out.to_str() catch { std.Malformed { .. } => { fail GenError { message: "node types are not UTF-8" } } }
+}
+
+/// Supertypes first, then nodes with content, then leaves.
+priv fn node_rank(n: NodeJson) -> u32 {
+    if n.has_subtypes { return 0 }
+    if n.has_children || n.has_fields { 1 } else { 2 }
+}
+
+priv fn json_field_at(mut fields: Vec<FieldJson>, name: u32) -> u64 {
+    for i in 0..fields.len() {
+        if fields[i].name == name { return i }
+    }
+    fields.push(FieldJson { name })
+    fields.len() - 1
+}
+
+priv fn add_token(g: Grammar, mut t: NodeTable, aliases: Map<u32, Vec<u32>>, s: u32) {
+    for alias in aliases.lookup(s) ?? [] {
+        if alias == 0 && !g.sym_var_kind(s).is_visible() { continue }
+        let id = node_type(g, s, alias)
+        if t.index.lookup(id) is .Some(at) {
+            // The node also appears as a leaf, so nothing in it is certain.
+            t.nodes[at].children.required = false
+            for f in 0..t.nodes[at].fields.len() { t.nodes[at].fields[f].required = false }
+        } else {
+            t.index.insert(id, t.nodes.len())
+            t.nodes.push(NodeJson { type: id, extra: t.extras.contains(id) })
+        }
+    }
+}
+
+priv fn collapse(mut types: Vec<u32>, supertype: u32, subtypes: Vec<u32>) {
+    if has(types, supertype) { types = without(types, subtypes) }
+}
+
+/// The order of `subtypes` in which every supertype comes after those it contains.
+priv fn subtype_order(g: Grammar, subtypes: Vec<(u32, Vec<u32>)>) -> Vec<u64> fails { GenError } {
+    let nodes: Vec<u32> = []
+    for (id, list) in subtypes {
+        if !has(nodes, id) { nodes.push(id) }
+        for x in list {
+            if !has(nodes, x) { nodes.push(x) }
+        }
+    }
+    let done: Set<u32> = Set.new()
+    let sorted: Vec<u32> = []
+    while done.len() < nodes.len() {
+        let ready: Vec<u32> = []
+        for n in nodes {
+            if done.contains(n) { continue }
+            let blocked = false
+            for (id, list) in subtypes {
+                if id != n { continue }
+                for x in list {
+                    if !done.contains(x) { blocked = true }
+                }
+            }
+            if !blocked { ready.push(n) }
+        }
+        if ready.len() == 0 {
+            let names: Vec<str> = []
+            for n in nodes {
+                if !done.contains(n) { names.push(g.text(alias_value(n))) }
+            }
+            names.sort()
+            let message = "Dependency cycle detected in node types:"
+            for i in 0..names.len() {
+                message.push(" ")
+                message.push(names[i])
+                if i + 1 < names.len() { message.push(",") }
+            }
+            reject(message)?
+        }
+        sort_types(g, mut ready)
+        for n in ready {
+            let _ = done.insert(n)
+            sorted.push(n)
+        }
+    }
+    let order: Vec<u64> = []
+    for n in sorted {
+        for i in 0..subtypes.len() {
+            if subtypes[i].0 == n { order.push(i) }
+        }
+    }
+    order
+}
+
+/// Append a JSON string literal.
+pub fn push_json_string(mut out: Vec<u8>, s: str) {
+    out.push('"')
+    for i in 0..s.len() {
+        let c = s.byte(i)
+        if c == '"' || c == '\\' {
+            out.push('\\')
+            out.push(c)
+        } else if c >= 32 {
+            out.push(c)
+        } else if c == '\n' {
+            out.push_str(r"\n")
+        } else if c == '\r' {
+            out.push_str(r"\r")
+        } else if c == '\t' {
+            out.push_str(r"\t")
+        } else if c == 8 {
+            out.push_str(r"\b")
+        } else if c == 12 {
+            out.push_str(r"\f")
+        } else {
+            out.push_str(if c < 16 { r"\u000" } else { r"\u001" })
+            let d = c & 15
+            out.push(if d < 10 { '0' + d } else { 'a' + d - 10 })
+        }
+    }
+    out.push('"')
+}
+
+priv fn line(mut out: Vec<u8>, indent: u64) {
+    out.push('\n')
+    for _ in 0..indent { out.push_str("  ") }
+}
+
+priv fn write_types(g: Grammar, mut out: Vec<u8>, types: Vec<u32>, indent: u64) {
+    out.push('[')
+    for i in 0..types.len() {
+        if i > 0 { out.push(',') }
+        line(mut out, indent + 1)
+        out.push('{')
+        line(mut out, indent + 2)
+        out.push_str("\"type\": ")
+        push_json_string(mut out, g.text(alias_value(types[i])))
+        out.push(',')
+        line(mut out, indent + 2)
+        out.push_str(if alias_named(types[i]) { "\"named\": true" } else { "\"named\": false" })
+        line(mut out, indent + 1)
+        out.push('}')
+    }
+    if types.len() > 0 { line(mut out, indent) }
+    out.push(']')
+}
+
+priv fn write_field(g: Grammar, mut out: Vec<u8>, f: FieldJson, indent: u64) {
+    out.push('{')
+    line(mut out, indent + 1)
+    out.push_str(if f.multiple { "\"multiple\": true," } else { "\"multiple\": false," })
+    line(mut out, indent + 1)
+    out.push_str(if f.required { "\"required\": true," } else { "\"required\": false," })
+    line(mut out, indent + 1)
+    out.push_str("\"types\": ")
+    write_types(g, mut out, f.types, indent + 1)
+    line(mut out, indent)
+    out.push('}')
+}
+
+priv fn write_node(g: Grammar, mut out: Vec<u8>, n: NodeJson) {
+    line(mut out, 2)
+    out.push_str("\"type\": ")
+    push_json_string(mut out, g.text(alias_value(n.type)))
+    out.push(',')
+    line(mut out, 2)
+    out.push_str(if alias_named(n.type) { "\"named\": true" } else { "\"named\": false" })
+    if n.root { out.push_str(",\n    \"root\": true") }
+    if n.extra { out.push_str(",\n    \"extra\": true") }
+    if n.has_fields {
+        out.push_str(",\n    \"fields\": {")
+        let order: Vec<u32> = []
+        for i in 0..n.fields.len() { order.push(i.to_u32()) }
+        order.sort_by { a, b =>
+            let x: view str = g.rules.strs.names[n.fields[a].name]
+            let y: view str = g.rules.strs.names[n.fields[b].name]
+            x.cmp(y)
+        }
+        for i in 0..order.len() {
+            if i > 0 { out.push(',') }
+            line(mut out, 3)
+            push_json_string(mut out, g.text(n.fields[order[i]].name))
+            out.push_str(": ")
+            write_field(g, mut out, n.fields[order[i]], 3)
+        }
+        if order.len() > 0 { line(mut out, 2) }
+        out.push('}')
+    }
+    if n.has_children {
+        out.push_str(",\n    \"children\": ")
+        write_field(g, mut out, n.children, 2)
+    }
+    if n.has_subtypes {
+        out.push_str(",\n    \"subtypes\": ")
+        write_types(g, mut out, n.subtypes, 2)
+    }
+}

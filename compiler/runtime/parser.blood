@@ -1,0 +1,669 @@
+namespace ts.rt
+
+const MAX_VERSIONS: u64 = 6
+const MAX_VERSIONS_OVERFLOW: u64 = 4
+const MAX_SUMMARY_DEPTH: u32 = 16
+const MAX_COST_DIFFERENCE: u64 = 1800
+
+struct Parser {
+    forest: Forest
+    stack: Stack
+    lexer: Lexer
+    finished: u32 = NONE
+    accepted: u64 = 0
+    /// The extras after the node that is being made.
+    trailing: Vec<u32> = []
+    /// The last token, and where it is.
+    last_token: u32 = NONE
+    last_token_at: u32 = 0
+}
+
+/// Parse a text.
+pub fn parse(l: Language, text: [u8]) -> Tree { parse_ranges(l, text, []) }
+
+/// Parse only some ranges of a text, as if there was nothing between them. They must be in
+/// order and not overlap.
+pub fn parse_ranges(l: Language, text: [u8], ranges: Vec<Range>) -> Tree {
+    let p = Parser { forest: Forest {}, stack: Stack.new(), lexer: Lexer.new(ranges) }
+    p.run(l, text)
+    let root = p.finished
+    p.forest.balance(l, root)
+    Tree { forest: p.forest.only(root), root: 0, ranges: p.lexer.ranges.clone() }
+}
+
+priv fn Parser.run(mut p: Parser, l: Language, text: [u8]) {
+    let position: u32 = 0
+    let last_position: u32 = 0
+    while true {
+        let versions = p.stack.heads.len()
+        let v: u64 = 0
+        while v < versions {
+            while p.stack.is(v, .Active) {
+                p.advance(l, text, v)
+                position = p.stack.at(v).bytes
+                if position > last_position || (v > 0 && position == last_position) {
+                    last_position = position
+                    break
+                }
+            }
+            v += 1
+            versions = p.stack.heads.len()
+        }
+        let min_cost = p.condense(l, text)
+        if p.finished != NONE && p.forest.nodes[p.finished].error_cost() < min_cost { break }
+        if versions == 0 { break }
+    }
+}
+
+// ---- Comparing versions --------------------------------------------------------------------------------
+
+@derive(Copy)
+struct ErrorStatus {
+    cost: u32
+    count: u32
+    dynamic: i32
+    in_error: bool
+}
+
+@derive(Copy, Eq)
+enum Choice { TakeLeft, PreferLeft, Neither, PreferRight, TakeRight }
+
+priv fn choose(a: ErrorStatus, b: ErrorStatus) -> Choice {
+    if !a.in_error && b.in_error { return if a.cost < b.cost { .TakeLeft } else { .PreferLeft } }
+    if a.in_error && !b.in_error { return if b.cost < a.cost { .TakeRight } else { .PreferRight } }
+    if a.cost < b.cost {
+        return if (b.cost - a.cost).to_u64() * (1 + a.count.to_u64()) > MAX_COST_DIFFERENCE { .TakeLeft } else { .PreferLeft }
+    }
+    if b.cost < a.cost {
+        return if (a.cost - b.cost).to_u64() * (1 + b.count.to_u64()) > MAX_COST_DIFFERENCE { .TakeRight } else { .PreferRight }
+    }
+    if a.dynamic > b.dynamic { .PreferLeft } else if b.dynamic > a.dynamic { .PreferRight } else { .Neither }
+}
+
+priv fn Parser.status(mut p: Parser, v: u64) -> ErrorStatus {
+    let paused = p.stack.is(v, .Paused)
+    let cost = p.stack.error_cost(v) + (if paused { COST_SKIPPED_TREE } else { 0u32 })
+    ErrorStatus { cost, count: p.stack.count_since_error(v), dynamic: p.stack.dynamic(v), in_error: paused || p.stack.state(v) == ERROR_STATE }
+}
+
+/// Whether a version would be worse than another one if it had this cost.
+priv fn Parser.has_better(mut p: Parser, v: u64, cost: u32) -> bool {
+    if p.finished != NONE && p.forest.nodes[p.finished].error_cost() <= cost { return true }
+    let at = p.stack.at(v).bytes
+    let status = ErrorStatus { cost, count: p.stack.count_since_error(v), dynamic: p.stack.dynamic(v), in_error: false }
+    for i in 0..p.stack.heads.len() {
+        if i == v || !p.stack.is(i, .Active) || p.stack.at(i).bytes < at { continue }
+        match choose(status, p.status(i)) {
+            .TakeRight => { return true }
+            .PreferRight => { if p.stack.can_merge(i, v) { return true } }
+            _ => {}
+        }
+    }
+    false
+}
+
+/// Drop and merge versions, and order them from the best to the worst. Return the lowest cost.
+priv fn Parser.condense(mut p: Parser, l: Language, text: [u8]) -> u32 {
+    let min_cost = MAX
+    let i: u64 = 0
+    while i < p.stack.heads.len() {
+        if p.stack.is(i, .Halted) {
+            p.stack.remove(i)
+            continue
+        }
+        let right = p.status(i)
+        if !right.in_error && right.cost < min_cost { min_cost = right.cost }
+        let removed = false
+        let j: u64 = 0
+        while j < i {
+            let left = p.status(j)
+            match choose(left, right) {
+                .TakeLeft => {
+                    p.stack.remove(i)
+                    removed = true
+                }
+                .PreferLeft => { removed = p.stack.merge(p.forest, j, i) }
+                .Neither => { removed = p.stack.merge(p.forest, j, i) }
+                .PreferRight => {
+                    removed = p.stack.merge(p.forest, j, i)
+                    if !removed { p.stack.swap(i, j) }
+                }
+                .TakeRight => {
+                    p.stack.remove(j)
+                    i -= 1
+                    continue
+                }
+            }
+            if removed { break }
+            j += 1
+        }
+        if !removed { i += 1 }
+    }
+    while p.stack.heads.len() > MAX_VERSIONS { p.stack.remove(MAX_VERSIONS) }
+
+    // Let the best version that has met an error recover, if there is none without.
+    let has_active = false
+    let v: u64 = 0
+    let n = p.stack.heads.len()
+    while v < n {
+        if p.stack.is(v, .Paused) {
+            if !has_active && p.accepted < MAX_VERSIONS {
+                min_cost = p.stack.error_cost(v)
+                let lookahead = p.stack.resume(v)
+                p.handle_error(l, text, v, lookahead)
+                has_active = true
+            } else {
+                p.stack.remove(v)
+                n -= 1
+                continue
+            }
+        } else {
+            has_active = true
+        }
+        v += 1
+    }
+    min_cost
+}
+
+// ---- Tokens --------------------------------------------------------------------------------------------------
+
+/// The next token, or `NONE` if the state has to be left before there can be one.
+priv fn Parser.lex(mut p: Parser, l: Language, text: [u8], v: u64, state: u32) -> u32 {
+    let mode = l.lex_states[state]
+    if mode == NONE { return NONE }
+    let start = p.stack.at(v)
+    let in_error = state == ERROR_STATE
+    let skipped = false
+    let unexpected: i32 = 0
+    let error_start = Length {}
+    let error_end = Length {}
+    p.lexer.reset(start)
+    while true {
+        p.lexer.start(text)
+        let found = p.lexer.run(l.lexer, text, mode)
+        p.lexer.finish()
+        if found { break }
+        if !in_error {
+            // Try again with all tokens there are.
+            in_error = true
+            mode = l.lex_states[ERROR_STATE]
+            p.lexer.reset(start)
+            continue
+        }
+        if !skipped {
+            skipped = true
+            error_start = p.lexer.token_start
+            error_end = p.lexer.token_start
+            unexpected = p.lexer.next
+        }
+        if p.lexer.at.bytes == error_end.bytes {
+            if p.lexer.is_at_end() { break }
+            p.lexer.advance(text, false)
+        }
+        error_end = p.lexer.at
+    }
+    if skipped {
+        let id = p.forest.add_leaf(l, SYM_ERROR, error_start.minus(start), error_end.minus(error_start), state)
+        p.forest.nodes[id].unexpected = unexpected
+        return id
+    }
+    let sym = p.lexer.token
+    let token_start = p.lexer.token_start
+    let token_end = p.lexer.token_end
+    let is_keyword = false
+    if sym == l.word && sym != 0 {
+        p.lexer.reset(token_start)
+        p.lexer.start(text)
+        is_keyword = p.lexer.run(l.keywords, text, 0)
+        if is_keyword && p.lexer.token_end.bytes == token_end.bytes {
+            let word = p.lexer.token
+            if l.list_len(l.list(state, word)) > 0 || l.is_reserved(state, word) { sym = word }
+        }
+    }
+    let id = p.forest.add_leaf(l, sym, token_start.minus(start), token_end.minus(token_start), state)
+    if is_keyword { p.forest.nodes[id].set(KEYWORD, true) }
+    id
+}
+
+/// Whether the last token is also right for another state, given the actions for it.
+priv fn Parser.can_reuse(p: Parser, l: Language, state: u32, tree: u32, list: u32) -> bool {
+    let t = p.forest.nodes[tree]
+    let mode = l.lex_states[state]
+    if mode == NONE { return false }
+    // Lexed the same way.
+    if l.list_len(list) > 0 && t.state < l.state_count() && l.lex_states[t.state] == mode && l.reserved_ids[t.state] == l.reserved_ids[state] {
+        if t.sym != l.word || (!t.is(KEYWORD) && t.state == state) { return true }
+    }
+    if t.size.bytes == 0 && t.sym != SYM_END { return false }
+    l.reusable[list]
+}
+
+// ---- Actions ---------------------------------------------------------------------------------------------------
+
+/// Whether the tree on the right is better.
+priv fn Parser.prefers_right(p: Parser, left: u32, right: u32) -> bool {
+    let a = p.forest.nodes[left]
+    let b = p.forest.nodes[right]
+    if a.error_cost() != b.error_cost() { return b.error_cost() < a.error_cost() }
+    if a.dynamic != b.dynamic { return b.dynamic > a.dynamic }
+    if a.error_cost() > 0 { return true }
+    p.forest.compare(left, right) > 0
+}
+
+priv fn Parser.shift(mut p: Parser, v: u64, state: u32, lookahead: u32, extra: bool) {
+    let tree = lookahead
+    if p.forest.nodes[tree].is(EXTRA) != extra {
+        tree = p.forest.duplicate(tree)
+        p.forest.nodes[tree].set(EXTRA, extra)
+    }
+    p.stack.push(p.forest, v, tree, state)
+}
+
+/// Move the extras at the end of `trees` to a list of their own.
+priv fn take_trailing(f: Forest, mut trees: Vec<u32>) -> Vec<u32> {
+    let n = trees.len()
+    while n > 0 && f.nodes[trees[n - 1]].is(EXTRA) { n -= 1 }
+    let out: Vec<u32> = []
+    for i in n..trees.len() { out.push(trees[i]) }
+    trees.truncate(n)
+    out
+}
+
+/// Replace the topmost nodes by one that has them as children. If there is more than one way
+/// to do that, all but the first make new versions. Return the first of those, or `NONE`.
+priv fn Parser.reduce(mut p: Parser, l: Language, v: u64, a: Action, ends_extra: bool) -> u32 {
+    let versions = p.stack.heads.len()
+    let slices = p.stack.pop_count(p.forest, v, a.count)
+    let removed: u64 = 0
+    let halted = p.stack.halted_count()
+    let i: u64 = 0
+    while i < slices.len() {
+        let version = slices[i].version - removed
+        let last = i
+        while last + 1 < slices.len() && slices[last + 1].version == slices[i].version { last += 1 }
+        if version > MAX_VERSIONS + MAX_VERSIONS_OVERFLOW + halted {
+            p.stack.remove(version)
+            removed += 1
+            i = last + 1
+            continue
+        }
+        // There can be several ways that lead to the same node. Take the best one.
+        let children = std.mem.replace(mut slices[i].trees, [])
+        p.trailing = take_trailing(p.forest, mut children)
+        let parent = p.forest.add_node(l, a.to, children, a.production)
+        for k in i + 1..last + 1 {
+            let others = std.mem.replace(mut slices[k].trees, [])
+            let trailing = take_trailing(p.forest, mut others)
+            let nodes = p.forest.nodes.len()
+            let kids = p.forest.kids.len()
+            let candidate = p.forest.add_node(l, p.forest.nodes[parent].sym, others, 0)
+            let better = p.prefers_right(parent, candidate)
+            p.forest.nodes.truncate(nodes)
+            p.forest.kids.truncate(kids)
+            if better {
+                p.trailing = move trailing
+                parent = p.forest.add_node(l, a.to, others, a.production)
+            }
+        }
+        i = last + 1
+
+        let state = p.stack.state(version)
+        let next_state = l.next_state(state, a.to)
+        let t = p.forest.nodes[parent]
+        if ends_extra && next_state == state { t.set(EXTRA, true) }
+        t.dynamic += a.dynamic
+        p.forest.nodes[parent] = t
+
+        p.stack.push(p.forest, version, parent, next_state)
+        for tree in p.trailing { p.stack.push(p.forest, version, tree, next_state) }
+        for j in 0..version {
+            if j == v { continue }
+            if p.stack.merge(p.forest, j, version) {
+                removed += 1
+                break
+            }
+        }
+    }
+    if p.stack.heads.len() > versions { versions.to_u32() } else { NONE }
+}
+
+priv fn Parser.accept(mut p: Parser, l: Language, v: u64, lookahead: u32) {
+    p.stack.push(p.forest, v, lookahead, START_STATE)
+    let slices = p.stack.pop_all(p.forest, v)
+    for slice in slices {
+        // The root's children, and all extras around it.
+        let root = NONE
+        let j = slice.trees.len()
+        while j > 0 {
+            j -= 1
+            let t = p.forest.nodes[slice.trees[j]]
+            if t.is(EXTRA) { continue }
+            let children: Vec<u32> = []
+            for k in 0..slice.trees.len() {
+                if k != j {
+                    children.push(slice.trees[k])
+                    continue
+                }
+                for n in 0..t.count { children.push(p.forest.kids[t.first + n]) }
+            }
+            root = p.forest.add_node(l, t.sym, children, t.production)
+            break
+        }
+        p.accepted += 1
+        if p.finished == NONE || p.prefers_right(p.finished, root) { p.finished = root }
+    }
+    p.stack.remove(slices[0].version)
+    p.stack.heads[v].status = .Halted
+}
+
+priv fn Parser.advance(mut p: Parser, l: Language, text: [u8], v: u64) {
+    let position = p.stack.at(v).bytes
+    let lookahead = NONE
+    let state = p.stack.state(v)
+    let list: u32 = 0
+    if p.last_token != NONE && p.last_token_at == position {
+        list = l.list(state, p.forest.nodes[p.last_token].sym)
+        if p.can_reuse(l, state, p.last_token, list) { lookahead = p.last_token }
+    }
+    let needs_lex = lookahead == NONE
+    while true {
+        if needs_lex {
+            needs_lex = false
+            lookahead = p.lex(l, text, v, state)
+            if lookahead != NONE {
+                p.last_token = lookahead
+                p.last_token_at = position
+                list = l.list(state, p.forest.nodes[lookahead].sym)
+            } else {
+                list = l.list(state, SYM_END)
+            }
+        }
+
+        let did_reduce = false
+        let new_version = NONE
+        let first = l.action_starts[list]
+        let end = l.action_starts[list + 1]
+        for k in first..end {
+            let a = l.actions[k]
+            if a.kind == .Reduce {
+                let r = p.reduce(l, v, a, lookahead == NONE)
+                did_reduce = true
+                if r != NONE { new_version = r }
+                continue
+            }
+            if a.kind == .Accept {
+                p.accept(l, v, lookahead)
+                return
+            }
+            if a.kind == .Recover {
+                p.recover(l, v, lookahead)
+                return
+            }
+            if a.is_repetition { continue }
+            let next_state = if a.kind == .ShiftExtra { state } else { a.to }
+            p.shift(v, next_state, lookahead, a.kind == .ShiftExtra)
+            return
+        }
+
+        if new_version != NONE {
+            // Go on with what the reduction led to.
+            p.stack.renumber(new_version.to_u64(), v)
+            state = p.stack.state(v)
+            if lookahead == NONE { needs_lex = true } else { list = l.list(state, p.forest.nodes[lookahead].sym) }
+            continue
+        }
+        if did_reduce {
+            // The version has been merged into another.
+            p.stack.heads[v].status = .Halted
+            return
+        }
+
+        // A keyword that is not valid here can be an ordinary word.
+        let t = p.forest.nodes[lookahead]
+        if t.is(KEYWORD) && t.sym != l.word && !l.is_reserved(state, t.sym) {
+            let word_list = l.list(state, l.word)
+            list = word_list
+            if l.list_len(word_list) > 0 {
+                let info = l.info(l.word)
+                lookahead = p.forest.duplicate(lookahead)
+                p.forest.nodes[lookahead].sym = l.word
+                p.forest.nodes[lookahead].set(VISIBLE, info.visible)
+                p.forest.nodes[lookahead].set(NAMED, info.named)
+                continue
+            }
+        }
+        if state == ERROR_STATE {
+            p.recover(l, v, lookahead)
+            return
+        }
+        p.stack.pause(v, lookahead)
+        return
+    }
+}
+
+// ---- Errors ------------------------------------------------------------------------------------------------------
+
+/// Note the reductions among some actions, and tell whether there is also a shift.
+priv fn note_reductions(l: Language, list: u32, mut out: Vec<Action>) -> bool {
+    let has_shift = false
+    for k in l.action_starts[list]..l.action_starts[list + 1] {
+        let a = l.actions[k]
+        match a.kind {
+            .Shift => { if !a.is_repetition { has_shift = true } }
+            .Recover => { has_shift = true }
+            .Reduce => {
+                let known = a.count == 0
+                for b in out {
+                    if b.to == a.to && b.count == a.count { known = true }
+                }
+                if !known { out.push(a) }
+            }
+            _ => {}
+        }
+    }
+    has_shift
+}
+
+/// Do all reductions that some token could lead to, or only those for one token. Tell whether
+/// that token can then be shifted.
+priv fn Parser.reduce_all(mut p: Parser, l: Language, start: u64, sym: u32) -> bool {
+    let versions = p.stack.heads.len()
+    let can_shift = false
+    let v = start
+    let i: u64 = 0
+    while v < p.stack.heads.len() {
+        let count = p.stack.heads.len()
+        let merged = false
+        for j in versions..v {
+            if p.stack.merge(p.forest, j, v) {
+                merged = true
+                break
+            }
+        }
+        if merged {
+            i += 1
+            continue
+        }
+        let state = p.stack.state(v)
+        let has_shift = false
+        let reductions: Vec<Action> = []
+        if sym != 0 {
+            has_shift = note_reductions(l, l.list(state, sym), mut reductions)
+        } else {
+            for s in l.lookaheads(state) {
+                if s != SYM_END && note_reductions(l, l.cell(state, s), mut reductions) { has_shift = true }
+            }
+            // Highest symbol first, and otherwise in the same order.
+            for j in 1..reductions.len() {
+                let a = reductions[j]
+                let k = j
+                while k > 0 && reductions[k - 1].to < a.to {
+                    reductions[k] = reductions[k - 1]
+                    k -= 1
+                }
+                reductions[k] = a
+            }
+        }
+        let new_version = NONE
+        for a in reductions { new_version = p.reduce(l, v, a, false) }
+        i += 1
+        if has_shift {
+            can_shift = true
+        } else if new_version != NONE && i <= MAX_VERSIONS {
+            p.stack.renumber(new_version.to_u64(), v)
+            continue
+        } else if sym != 0 {
+            p.stack.remove(v)
+            continue
+        }
+        v = if v == start { count } else { v + 1 }
+    }
+    can_shift
+}
+
+priv fn Parser.handle_error(mut p: Parser, l: Language, text: [u8], v: u64, lookahead: u32) {
+    let versions = p.stack.heads.len()
+    // The error may be only in the choice of what to reduce.
+    let _ = p.reduce_all(l, v, 0)
+    let count = p.stack.heads.len()
+    let at = p.stack.at(v)
+
+    // Push an error onto all these versions, so that they can be merged. Also try whether one
+    // missing token would have made the lookahead valid.
+    let did_insert = false
+    let i = v
+    while i < count {
+        if !did_insert {
+            let state = p.stack.state(i)
+            let next = p.forest.nodes[lookahead]
+            for sym in 1..l.token_count {
+                let after = l.next_state(state, sym)
+                if after == 0 || after == state || !l.has_reduction(after, next.sym) { continue }
+                // Put the token where the last one ended, unless there is a gap.
+                p.lexer.reset(at)
+                p.lexer.mark_end()
+                let padding = p.lexer.token_end.minus(at)
+                let w = p.stack.copy_version(i)
+                let missing = p.forest.add_leaf(l, sym, padding, Length {}, state)
+                p.forest.nodes[missing].set(MISSING, true)
+                p.stack.push(p.forest, w, missing, after)
+                if p.reduce_all(l, w, next.sym) {
+                    did_insert = true
+                    break
+                }
+            }
+        }
+        p.stack.push(p.forest, i, NONE, ERROR_STATE)
+        i = if i == v { versions } else { i + 1 }
+    }
+    for _ in versions..count { let _ = p.stack.merge(p.forest, v, versions) }
+    p.stack.record_summary(p.forest, v, MAX_SUMMARY_DEPTH)
+    p.recover(l, v, lookahead)
+}
+
+/// Wrap the topmost `depth` trees in an error, and go on from the state below them.
+priv fn Parser.recover_to(mut p: Parser, l: Language, v: u64, depth: u32, goal: u32) -> bool {
+    let previous = NONE.to_u64()
+    for slice in p.stack.pop_count(p.forest, v, depth) {
+        let w = slice.version
+        if w == previous { continue }
+        if p.stack.state(w) != goal {
+            p.stack.heads[w].status = .Halted
+            continue
+        }
+        // An error right before becomes a part of the new one.
+        let trees: Vec<u32> = []
+        let before = p.stack.pop_error(p.forest, w)
+        if before.len() > 0 {
+            let error = p.forest.nodes[before[0]]
+            if error.count > 0 {
+                let nested: Vec<u32> = []
+                for j in 0..error.count { nested.push(p.forest.kids[error.first + j]) }
+                trees.push(p.forest.add_node(l, SYM_ERROR_REPEAT, nested, 0))
+            }
+        }
+        for tree in slice.trees { trees.push(tree) }
+        let trailing = take_trailing(p.forest, mut trees)
+        if trees.len() > 0 {
+            let error = p.forest.add_node(l, SYM_ERROR, trees, 0)
+            p.forest.nodes[error].set(EXTRA, true)
+            p.stack.push(p.forest, w, error, goal)
+        }
+        for tree in trailing { p.stack.push(p.forest, w, tree, goal) }
+        previous = w
+    }
+    previous != NONE.to_u64()
+}
+
+priv fn Parser.recover(mut p: Parser, l: Language, v: u64, token: u32) {
+    let lookahead = token
+    let t = p.forest.nodes[lookahead]
+    let did_recover = false
+    let versions = p.stack.heads.len()
+    let at = p.stack.at(v)
+    let since_error = p.stack.count_since_error(v)
+    let cost = p.stack.error_cost(v)
+
+    // One way: find a state further down in which the token is valid, and skip what is above.
+    if t.sym != SYM_ERROR {
+        for i in 0..p.stack.heads[v].summary.len() {
+            let e = p.stack.heads[v].summary[i]
+            if e.state == ERROR_STATE || e.at.bytes == at.bytes { continue }
+            let depth = e.depth + (if since_error > 0 { 1u32 } else { 0u32 })
+            // Not if there is already a version like that.
+            let would_merge = false
+            for j in 0..versions {
+                if p.stack.state(j) == e.state && p.stack.at(j).bytes == at.bytes {
+                    would_merge = true
+                    break
+                }
+            }
+            if would_merge { continue }
+            let new_cost = cost + e.depth * COST_SKIPPED_TREE + (at.bytes - e.at.bytes) * COST_SKIPPED_CHAR + (at.row - e.at.row) * COST_SKIPPED_LINE
+            if p.has_better(v, new_cost) { break }
+            if l.list_len(l.list(e.state, t.sym)) > 0 && p.recover_to(l, v, depth, e.state) {
+                did_recover = true
+                break
+            }
+        }
+    }
+    let w = versions
+    while w < p.stack.heads.len() {
+        if p.stack.is(w, .Active) { w += 1 } else { p.stack.remove(w) }
+    }
+
+    if t.sym == SYM_END {
+        let error = p.forest.add_node(l, SYM_ERROR, [], 0)
+        p.stack.push(p.forest, v, error, START_STATE)
+        p.accept(l, v, lookahead)
+        return
+    }
+
+    // The other: skip the token.
+    if did_recover && p.stack.heads.len() > MAX_VERSIONS {
+        p.stack.heads[v].status = .Halted
+        return
+    }
+    let new_cost = cost + COST_SKIPPED_TREE + t.total_bytes() * COST_SKIPPED_CHAR + t.total().row * COST_SKIPPED_LINE
+    if p.has_better(v, new_cost) {
+        p.stack.heads[v].status = .Halted
+        return
+    }
+    let list = l.list(START_STATE, t.sym)
+    if l.list_len(list) > 0 && l.actions[l.action_starts[list + 1] - 1].kind == .ShiftExtra {
+        lookahead = p.forest.duplicate(lookahead)
+        p.forest.nodes[lookahead].set(EXTRA, true)
+    }
+    let skipped = p.forest.add_node(l, SYM_ERROR_REPEAT, [lookahead], 0)
+    if since_error > 0 {
+        // Add to what has been skipped before.
+        let slices = p.stack.pop_count(p.forest, v, 1)
+        let first = slices[0].version
+        while p.stack.heads.len() > first + 1 { p.stack.remove(first + 1) }
+        p.stack.renumber(first, v)
+        let trees = std.mem.replace(mut slices[0].trees, [])
+        trees.push(skipped)
+        skipped = p.forest.add_node(l, SYM_ERROR_REPEAT, trees, 0)
+    }
+    p.stack.push(p.forest, v, skipped, ERROR_STATE)
+}

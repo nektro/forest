@@ -1,0 +1,246 @@
+namespace ts.rt
+
+// Upstream's trees are nodes with reference counts. Here they are numbers of nodes in a
+// `Forest`, which nothing is removed from while parsing. A finished tree is copied to a new
+// forest, without what was left over.
+
+const VISIBLE: u32 = 1
+const NAMED: u32 = 2
+const EXTRA: u32 = 4
+/// Not in the text, but should have been.
+const MISSING: u32 = 64
+const KEYWORD: u32 = 128
+
+const COST_RECOVERY: u32 = 500
+const COST_MISSING: u32 = 110
+const COST_SKIPPED_TREE: u32 = 100
+const COST_SKIPPED_LINE: u32 = 30
+const COST_SKIPPED_CHAR: u32 = 1
+
+/// A node, without its place.
+@derive(Copy)
+pub struct Subtree {
+    /// What comes before it, and how long it is.
+    pub padding: Length = Length {}
+    pub size: Length = Length {}
+    pub sym: u32
+    pub flags: u32 = 0
+    /// The state a token was lexed in.
+    pub state: u32 = 0
+    pub cost: u32 = 0
+    /// Its children are `kids[first..first + count]`.
+    pub first: u32 = 0
+    pub count: u32 = 0
+    /// Counting children of hidden children.
+    pub visible_kids: u32 = 0
+    pub named_kids: u32 = 0
+    pub visible_descendants: u32 = 0
+    pub dynamic: i32 = 0
+    pub repeat_depth: u32 = 0
+    pub production: u32 = 0
+    /// The first character that was skipped, or -1 if it is not UTF-8.
+    pub unexpected: i32 = 0
+}
+
+pub fn Subtree.is(t: Subtree, flag: u32) -> bool { t.flags & flag != 0 }
+
+fn Subtree.set(mut t: Subtree, flag: u32, on: bool) { t.flags = if on { t.flags | flag } else { t.flags & ~flag } }
+
+fn Subtree.total(t: Subtree) -> Length { t.padding.plus(t.size) }
+
+fn Subtree.total_bytes(t: Subtree) -> u32 { t.padding.bytes + t.size.bytes }
+
+fn Subtree.error_cost(t: Subtree) -> u32 { if t.is(MISSING) { COST_MISSING + COST_RECOVERY } else { t.cost } }
+
+pub struct Forest {
+    pub nodes: Vec<Subtree> = []
+    pub kids: Vec<u32> = []
+}
+
+pub fn Forest.kid(f: Forest, node: u32, i: u32) -> u32 { f.kids[f.nodes[node].first + i] }
+
+fn Forest.add(mut f: Forest, t: Subtree) -> u32 {
+    f.nodes.push(t)
+    f.nodes.len().to_u32() - 1
+}
+
+fn Forest.add_leaf(mut f: Forest, l: Language, sym: u32, padding: Length, size: Length, state: u32) -> u32 {
+    let info = l.info(sym)
+    let flags = (if info.visible { VISIBLE } else { 0 }) | (if info.named { NAMED } else { 0 }) | (if sym == SYM_END { EXTRA } else { 0 })
+    f.add(Subtree { padding, size, sym, flags, state })
+}
+
+/// Add a node with children.
+fn Forest.add_node(mut f: Forest, l: Language, sym: u32, children: Vec<u32>, production: u32) -> u32 {
+    let info = l.info(sym)
+    let flags = (if info.visible { VISIBLE } else { 0 }) | (if info.named { NAMED } else { 0 })
+    let first = f.kids.len().to_u32()
+    f.kids.append_copy(children)
+    let id = f.add(Subtree { sym, flags, first, count: children.len().to_u32(), production })
+    f.summarize(l, id)
+    id
+}
+
+/// Make a token that can be changed without changing others, and return its number.
+fn Forest.duplicate(mut f: Forest, token: u32) -> u32 { f.add(f.nodes[token]) }
+
+fn skipped_cost(size: Length) -> u32 { COST_RECOVERY + COST_SKIPPED_CHAR * size.bytes + COST_SKIPPED_LINE * size.row }
+
+/// Work out all that a node has from its children.
+fn Forest.summarize(mut f: Forest, l: Language, node: u32) {
+    let t = f.nodes[node]
+    t.named_kids = 0
+    t.visible_kids = 0
+    t.cost = 0
+    t.repeat_depth = 0
+    t.visible_descendants = 0
+    t.dynamic = 0
+    let is_error = t.sym >= SYM_ERROR_REPEAT
+    let has_aliases = t.production != 0 && l.aliases[t.production].len() > 0
+    let structural: u32 = 0
+    for i in 0..t.count {
+        let c = f.nodes[f.kids[t.first + i]]
+        if i == 0 {
+            t.padding = c.padding
+            t.size = c.size
+        } else {
+            t.size = t.size.plus(c.total())
+        }
+
+        if c.sym == SYM_ERROR_REPEAT {
+            t.cost += c.error_cost() - skipped_cost(c.size)
+        } else {
+            t.cost += c.error_cost()
+            if is_error && !c.is(EXTRA) && !(c.sym == SYM_ERROR && c.count == 0) {
+                if c.is(VISIBLE) { t.cost += COST_SKIPPED_TREE } else if c.count > 0 { t.cost += COST_SKIPPED_TREE * c.visible_kids }
+            }
+        }
+        t.dynamic += c.dynamic
+        t.visible_descendants += c.visible_descendants
+
+        let alias: u32 = if has_aliases && !c.is(EXTRA) && c.sym != SYM_END { l.alias(t.production, structural) } else { 0 }
+        if alias != 0 {
+            t.visible_descendants += 1
+            t.visible_kids += 1
+            if l.info(alias).named { t.named_kids += 1 }
+        } else if c.is(VISIBLE) {
+            t.visible_descendants += 1
+            t.visible_kids += 1
+            if c.is(NAMED) { t.named_kids += 1 }
+        } else if c.count > 0 {
+            t.visible_kids += c.visible_kids
+            t.named_kids += c.named_kids
+        }
+        if !c.is(EXTRA) { structural += 1 }
+    }
+    if is_error { t.cost += skipped_cost(t.size) }
+
+    if t.count > 0 {
+        let a = f.nodes[f.kids[t.first]]
+        let b = f.nodes[f.kids[t.first + t.count - 1]]
+        if t.count >= 2 && !t.is(VISIBLE) && !t.is(NAMED) && a.sym == t.sym {
+            t.repeat_depth = (if a.repeat_depth > b.repeat_depth { a.repeat_depth } else { b.repeat_depth }) + 1
+        }
+    }
+    f.nodes[node] = t
+}
+
+/// Compare the shape of two trees: -1 if `a` comes first, 1 if `b` does.
+fn Forest.compare(f: Forest, a: u32, b: u32) -> i32 {
+    let stack: Vec<(u32, u32)> = [(a, b)]
+    while stack.len() > 0 {
+        let (left, right) = stack[stack.len() - 1]
+        stack.truncate(stack.len() - 1)
+        let x = f.nodes[left]
+        let y = f.nodes[right]
+        if x.sym != y.sym { return if x.sym < y.sym { -1 } else { 1 } }
+        if x.count != y.count { return if x.count < y.count { -1 } else { 1 } }
+        let i = x.count
+        while i > 0 {
+            i -= 1
+            stack.push((f.kids[x.first + i], f.kids[y.first + i]))
+        }
+    }
+    0
+}
+
+/// Balance the repetitions in a tree. They are parsed as `((((a b) c) d) e)`, which makes
+/// for deep trees that take long to go through.
+fn Forest.balance(mut f: Forest, l: Language, root: u32) {
+    let stack: Vec<u32> = []
+    if f.nodes[root].count > 0 { stack.push(root) }
+    while stack.len() > 0 {
+        let node = stack[stack.len() - 1]
+        stack.truncate(stack.len() - 1)
+        let t = f.nodes[node]
+        if t.repeat_depth > 0 {
+            let a = f.nodes[f.kids[t.first]].repeat_depth
+            let b = f.nodes[f.kids[t.first + t.count - 1]].repeat_depth
+            if a > b {
+                let n = a - b
+                let i = n / 2
+                while i > 0 {
+                    f.rotate(l, node, i)
+                    n -= i
+                    i = i / 2
+                }
+            }
+        }
+        for i in 0..t.count {
+            let kid = f.kids[t.first + i]
+            if f.nodes[kid].count > 0 { stack.push(kid) }
+        }
+    }
+}
+
+priv fn Forest.rotate(mut f: Forest, l: Language, root: u32, times: u32) {
+    let node = root
+    let sym = f.nodes[root].sym
+    let done: Vec<u32> = []
+    for _ in 0..times {
+        if f.nodes[node].count < 2 { break }
+        let child = f.kid(node, 0)
+        if f.nodes[child].count < 2 || f.nodes[child].sym != sym { break }
+        let grandchild = f.kid(child, 0)
+        let g = f.nodes[grandchild]
+        if g.count < 2 || g.sym != sym { break }
+        let node_first = f.nodes[node].first
+        let child_first = f.nodes[child].first
+        let last = f.kids[g.first + g.count - 1]
+        f.kids[node_first] = grandchild
+        f.kids[child_first] = last
+        f.kids[g.first + g.count - 1] = child
+        done.push(node)
+        node = grandchild
+    }
+    let i = done.len()
+    while i > 0 {
+        i -= 1
+        let child = f.kid(done[i], 0)
+        let grandchild = f.kid(child, f.nodes[child].count - 1)
+        f.summarize(l, grandchild)
+        f.summarize(l, child)
+        f.summarize(l, done[i])
+    }
+}
+
+/// Copy a tree to a forest of its own, where the root is node 0 and children come after their
+/// parent.
+fn Forest.only(f: Forest, root: u32) -> Forest {
+    let out = Forest {}
+    out.nodes.push(f.nodes[root])
+    let at: u64 = 0
+    while at < out.nodes.len() {
+        let t = out.nodes[at]
+        if t.count > 0 {
+            let first = out.kids.len().to_u32()
+            for i in 0..t.count {
+                out.kids.push(out.nodes.len().to_u32())
+                out.nodes.push(f.nodes[f.kids[t.first + i]])
+            }
+            out.nodes[at].first = first
+        }
+        at += 1
+    }
+    out
+}

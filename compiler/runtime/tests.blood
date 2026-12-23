@@ -1,0 +1,149 @@
+namespace ts.rt
+
+/// Lists of names, numbers and other lists, with comments.
+const GRAMMAR: str = """
+    {
+      "name": "lists",
+      "word": "name",
+      "rules": {
+        "file": {"type": "REPEAT", "content": {"type": "SYMBOL", "name": "_value"}},
+        "_value": {"type": "CHOICE", "members": [
+          {"type": "SYMBOL", "name": "name"},
+          {"type": "SYMBOL", "name": "number"},
+          {"type": "SYMBOL", "name": "call"},
+          {"type": "SYMBOL", "name": "list"}
+        ]},
+        "call": {"type": "SEQ", "members": [
+          {"type": "FIELD", "name": "callee", "content": {"type": "ALIAS", "named": true, "value": "function", "content": {"type": "SYMBOL", "name": "name"}}},
+          {"type": "STRING", "value": "!"},
+          {"type": "FIELD", "name": "argument", "content": {"type": "SYMBOL", "name": "_value"}}
+        ]},
+        "list": {"type": "SEQ", "members": [
+          {"type": "STRING", "value": "("},
+          {"type": "REPEAT", "content": {"type": "SYMBOL", "name": "_value"}},
+          {"type": "STRING", "value": ")"}
+        ]},
+        "name": {"type": "PATTERN", "value": "[a-z]+"},
+        "number": {"type": "PATTERN", "value": "[0-9]+"},
+        "comment": {"type": "PATTERN", "value": "#.*"}
+      },
+      "extras": [{"type": "PATTERN", "value": "\\\\s"}, {"type": "SYMBOL", "name": "comment"}],
+      "conflicts": [], "precedences": [], "externals": [], "inline": [], "supertypes": []
+    }
+    """
+
+priv fn lists() -> Language {
+    let (l, _) = ts.gen.load_language(GRAMMAR) catch { ts.gen.GenError { .. } => { return Language { lexer: LexTable {}, keywords: LexTable {} } } }
+    l
+}
+
+priv fn shown(l: Language, text: str) -> str {
+    let t = parse(l, text)
+    t.show(l, t.root_node())
+}
+
+test "parse a text" {
+    let l = lists()
+    assert shown(l, "") == "(file)"
+    assert shown(l, "a (b 1) # c\n2") == "(file (name) (list (name) (number)) (comment) (number))"
+    assert shown(l, "f!(g!1)") == "(file (call callee: (function) argument: (list (call callee: (function) argument: (number)))))"
+}
+
+test "parse what is wrong" {
+    let l = lists()
+    // What upstream makes of them.
+    assert shown(l, "(a") == "(file (ERROR (name)))"
+    assert shown(l, "a!") == "(file (call callee: (function) argument: (MISSING name)))"
+    assert shown(l, "a % b") == "(file (name) (ERROR (UNEXPECTED '%')) (name))"
+    let t = parse(l, "a % b")
+    assert t.has_error(t.root_node())
+}
+
+test "parse parts of a text" {
+    let l = lists()
+    let text = "a <1> b"
+    let t = parse_ranges(l, text, [Range { start: Length {}, end: place_of(text, 2) }, Range { start: place_of(text, 5), end: place_of(text, 7) }])
+    assert t.show(l, t.root_node()) == "(file (name) (name))"
+}
+
+test "nodes and cursors" {
+    let l = lists()
+    let t = parse(l, "f!(a\n b)")
+    let .Some(call) = t.child(l, t.root_node(), 0) else {
+        assert false
+        return
+    }
+    assert t.kind(l, call) == "call" && t.child_count(call) == 3 && t.named_child_count(call) == 2
+    let .Some(list) = t.child_by_field(l, call, l.field_named("argument")) else {
+        assert false
+        return
+    }
+    assert list.start == Length { bytes: 2, column: 2 } && t.end(list) == Length { bytes: 8, row: 1, column: 3 }
+    let .Some(name) = t.descendant_for_bytes(l, t.root_node(), 6, 7, true) else {
+        assert false
+        return
+    }
+    let .Some(before) = t.previous_sibling(l, name) else {
+        assert false
+        return
+    }
+    let .Some(parent) = t.parent(l, name) else {
+        assert false
+        return
+    }
+    assert before.start.bytes == 3 && parent.same(list)
+
+    let c = Cursor.new(t.root_node())
+    assert c.first_child(t, l) && c.last_child(t, l) && c.node().same(list)
+    assert c.field(t, l) == l.field_named("argument") && c.depth(t) == 2
+    assert c.previous_sibling(t, l) && t.kind(l, c.node()) == "!" && !c.first_child(t, l)
+    assert c.next_sibling(t, l) && !c.next_sibling(t, l) && c.parent(t) && c.node().same(call)
+}
+
+/// The matches of a query as `pattern:name=start,name=start`, or what is wrong with it.
+priv fn found(l: Language, text: str, source: str) -> str {
+    let q = compile_query(l, source) catch { QueryError { problem, at } => { return "$problem at $at".replace("QueryProblem.", "") } }
+    let t = parse(l, text)
+    let c = QueryCursor.new(t.root_node())
+    let out = ""
+    while c.next_match(q, t, l) is .Some(m) {
+        out.push(if out.len() > 0 { " ${m.pattern}:" } else { "${m.pattern}:" })
+        for i in 0..m.captures.len() { out.push("${if i > 0 { "," } else { "" }}${q.captures[m.captures[i].capture]}=${m.captures[i].node.start.bytes}") }
+    }
+    out
+}
+
+test "queries" {
+    let l = lists()
+    assert found(l, "a (b 1) 2", "(name) @n (number) @i") == "0:n=0 0:n=3 1:i=5 1:i=8"
+    assert found(l, "f!1 g!b", "(call callee: (_) @f argument: (number))") == "0:f=0"
+    assert found(l, "(a b c)", "(list . (name) @n)") == "0:n=1"
+    assert found(l, "(a b c)", "(list (name) @n .)") == "0:n=5"
+    assert found(l, "(a b c)", "(list (name)+ @n)") == "0:n=1,n=3,n=5"
+    assert found(l, "(a 1)", "(list [(name) (number)] @x)") == "0:x=1 0:x=3"
+    assert found(l, "a!", "(MISSING name) @m") == "0:m=2"
+}
+
+test "queries that are wrong" {
+    let l = lists()
+    assert found(l, "", "(name") == "Syntax at 5"
+    assert found(l, "", "(nome)") == "NodeType at 1"
+    assert found(l, "", "(call calle: (_))") == "Field at 6"
+    assert found(l, "", "((name) @a (#eq? @b \"x\"))") == "Capture at 18"
+    assert found(l, "", "(call (comment) (list (call argument: (name (number)))))").starts_with("Structure at ")
+}
+
+test "captures come in the order of the text" {
+    let l = lists()
+    let q = compile_query(l, "(list) @l (name) @n (#eq? @n \"b\")") catch {
+        QueryError { .. } => {
+            assert false
+            return
+        }
+    }
+    let t = parse(l, "(a (b))")
+    let c = QueryCursor.new(t.root_node())
+    let starts: Vec<u32> = []
+    while c.next_capture(q, t, l) is .Some((m, i)) { starts.push(m.captures[i].node.start.bytes) }
+    assert starts == [0, 1, 3, 4]
+}

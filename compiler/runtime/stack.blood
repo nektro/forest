@@ -1,0 +1,438 @@
+namespace ts.rt
+
+// The parse stack. It is a graph, since there can be several versions of it at the same time,
+// which share what they have in common, and which can be merged again.
+
+const MAX_LINKS: u32 = 8
+const MAX_ITERATORS: u64 = 64
+
+@derive(Copy)
+struct Link {
+    node: u32
+    /// The tree between the two nodes, or `NONE` where an error begins.
+    tree: u32
+}
+
+const NO_LINK: Link = Link { node: NONE, tree: NONE }
+
+@derive(Copy)
+struct StackNode {
+    state: u32
+    at: Length = Length {}
+    /// The first link, and where the others are in `Stack.more`.
+    link: Link = NO_LINK
+    links: u32 = 0
+    more: u32 = NONE
+    refs: u32 = 1
+    cost: u32 = 0
+    /// How many visible nodes there are up to here.
+    count: u32 = 0
+    dynamic: i32 = 0
+}
+
+@derive(Copy, Eq)
+enum Status { Active, Paused, Halted }
+
+@derive(Copy)
+struct SummaryEntry {
+    at: Length
+    depth: u32
+    state: u32
+}
+
+struct Head {
+    node: u32
+    status: Status = .Active
+    /// States that could be returned to after an error.
+    summary: Vec<SummaryEntry> = []
+    has_summary: bool = false
+    count_at_error: u32 = 0
+    paused_lookahead: u32 = NONE
+}
+
+/// What was popped, from the bottom up, and the version of the stack without it.
+struct Slice {
+    trees: Vec<u32>
+    version: u64
+}
+
+struct Walk {
+    node: u32
+    trees: Vec<u32>
+    count: u32
+}
+
+struct Stack {
+    nodes: Vec<StackNode>
+    unused: Vec<u32>
+    more: Vec<Vec<Link>>
+    more_unused: Vec<u32>
+    heads: Vec<Head>
+}
+
+fn Stack.new() -> Stack {
+    Stack { nodes: [StackNode { state: START_STATE }], unused: [], more: [], more_unused: [], heads: [Head { node: 0 }] }
+}
+
+priv fn Stack.link(s: Stack, node: u32, i: u32) -> Link { if i == 0 { s.nodes[node].link } else { s.more[s.nodes[node].more][i - 1] } }
+
+priv fn Stack.set_link(mut s: Stack, node: u32, i: u32, link: Link) {
+    if i == 0 { s.nodes[node].link = link } else {
+        let k = s.nodes[node].more
+        s.more[k][i - 1] = link
+    }
+}
+
+priv fn Stack.release(mut s: Stack, start: u32) {
+    let left: Vec<u32> = [start]
+    while left.len() > 0 {
+        let node = left[left.len() - 1]
+        left.truncate(left.len() - 1)
+        s.nodes[node].refs -= 1
+        let n = s.nodes[node]
+        if n.refs > 0 { continue }
+        if n.links > 0 { left.push(n.link.node) }
+        if n.more != NONE {
+            for x in s.more[n.more] { left.push(x.node) }
+            s.more[n.more].clear()
+            s.more_unused.push(n.more)
+        }
+        s.unused.push(node)
+    }
+}
+
+/// How many nodes a tree has, roughly.
+priv fn weight(t: Subtree) -> u32 { t.visible_descendants + (if t.is(VISIBLE) { 1u32 } else { 0u32 }) + (if t.sym == SYM_ERROR_REPEAT { 1u32 } else { 0u32 }) }
+
+fn Stack.push(mut s: Stack, f: Forest, version: u64, tree: u32, state: u32) {
+    let below = s.heads[version].node
+    let n = s.nodes[below]
+    n.state = state
+    n.link = Link { node: below, tree }
+    n.links = 1
+    n.more = NONE
+    n.refs = 1
+    if tree != NONE {
+        let t = f.nodes[tree]
+        n.cost += t.error_cost()
+        n.at = n.at.plus(t.total())
+        n.count += weight(t)
+        n.dynamic += t.dynamic
+    } else {
+        s.heads[version].count_at_error = n.count
+    }
+    if s.unused.len() > 0 {
+        let id = s.unused[s.unused.len() - 1]
+        s.unused.truncate(s.unused.len() - 1)
+        s.nodes[id] = n
+        s.heads[version].node = id
+    } else {
+        s.heads[version].node = s.nodes.len().to_u32()
+        s.nodes.push(n)
+    }
+}
+
+priv fn same_tree(f: Forest, a: u32, b: u32) -> bool {
+    if a == b { return true }
+    if a == NONE || b == NONE { return false }
+    let x = f.nodes[a]
+    let y = f.nodes[b]
+    if x.sym != y.sym { return false }
+    if x.error_cost() > 0 && y.error_cost() > 0 { return true }
+    x.padding.bytes == y.padding.bytes && x.size.bytes == y.size.bytes && x.count == y.count && x.is(EXTRA) == y.is(EXTRA)
+}
+
+priv fn Stack.add_link(mut s: Stack, f: Forest, node: u32, link: Link) {
+    if link.node == node { return }
+    let below = s.nodes[link.node]
+    let tree_dynamic = if link.tree == NONE { 0 } else { f.nodes[link.tree].dynamic }
+    for i in 0..s.nodes[node].links {
+        let old = s.link(node, i)
+        if !same_tree(f, old.tree, link.tree) { continue }
+        // The same but for what is inside the tree: keep the better one.
+        if old.node == link.node {
+            if tree_dynamic > (if old.tree == NONE { 0 } else { f.nodes[old.tree].dynamic }) {
+                s.set_link(node, i, Link { node: old.node, tree: link.tree })
+                s.nodes[node].dynamic = below.dynamic + tree_dynamic
+            }
+            return
+        }
+        // Nodes below that can be merged.
+        let other = s.nodes[old.node]
+        if other.state == below.state && other.at.bytes == below.at.bytes && other.cost == below.cost {
+            for j in 0..below.links {
+                let further = s.link(link.node, j)
+                s.add_link(f, old.node, further)
+            }
+            let dynamic = below.dynamic + tree_dynamic
+            if dynamic > s.nodes[node].dynamic { s.nodes[node].dynamic = dynamic }
+            return
+        }
+    }
+    let count = s.nodes[node].links
+    if count == MAX_LINKS { return }
+    s.nodes[link.node].refs += 1
+    if count == 0 {
+        s.nodes[node].link = link
+    } else {
+        if s.nodes[node].more == NONE {
+            if s.more_unused.len() > 0 {
+                s.nodes[node].more = s.more_unused[s.more_unused.len() - 1]
+                s.more_unused.truncate(s.more_unused.len() - 1)
+            } else {
+                s.nodes[node].more = s.more.len().to_u32()
+                s.more.push([])
+            }
+        }
+        let k = s.nodes[node].more
+        s.more[k].push(link)
+    }
+    s.nodes[node].links = count + 1
+    let total = below.count + (if link.tree == NONE { 0 } else { weight(f.nodes[link.tree]) })
+    if total > s.nodes[node].count { s.nodes[node].count = total }
+    if below.dynamic + tree_dynamic > s.nodes[node].dynamic { s.nodes[node].dynamic = below.dynamic + tree_dynamic }
+}
+
+// ---- Popping -------------------------------------------------------------------------------------------
+
+@derive(Copy, Eq)
+priv enum Pop {
+    /// So many trees, not counting extras.
+    Count
+    /// The topmost tree, if it is an error.
+    Error
+    /// All.
+    All
+    /// Nothing. Only collect states.
+    Summary
+}
+
+priv fn Stack.add_slice(mut s: Stack, mut slices: Vec<Slice>, version: u64, node: u32, move trees: Vec<u32>) {
+    let i = slices.len()
+    while i > 0 {
+        i -= 1
+        let v = slices[i].version
+        if s.heads[v].node == node {
+            slices.insert(i + 1, Slice { trees, version: v }) catch { std.NotFound { .. } => {} }
+            return
+        }
+    }
+    s.nodes[node].refs += 1
+    s.heads.push(Head { node, count_at_error: s.heads[version].count_at_error })
+    slices.push(Slice { trees, version: s.heads.len() - 1 })
+}
+
+priv fn Stack.walk(mut s: Stack, f: Forest, version: u64, pop: Pop, goal: u32, mut summary: Vec<SummaryEntry>) -> Vec<Slice> {
+    let slices: Vec<Slice> = []
+    let found_error = false
+    let walks: Vec<Walk> = [Walk { node: s.heads[version].node, trees: [], count: 0 }]
+    while walks.len() > 0 {
+        let i: u64 = 0
+        let size = walks.len()
+        while i < size {
+            let node = walks[i].node
+            let links = s.nodes[node].links
+            let takes = false
+            let stops = false
+            match pop {
+                .Count => {
+                    takes = walks[i].count == goal
+                    stops = takes
+                }
+                .Error => {
+                    stops = walks[i].trees.len() > 0
+                    takes = stops && !found_error && f.nodes[walks[i].trees[0]].sym == SYM_ERROR
+                    if takes { found_error = true }
+                }
+                .All => { takes = links == 0 }
+                .Summary => {
+                    let depth = walks[i].count
+                    if depth > goal { stops = true } else {
+                        let state = s.nodes[node].state
+                        let known = false
+                        let k = summary.len()
+                        while k > 0 {
+                            k -= 1
+                            if summary[k].depth < depth { break }
+                            if summary[k].depth == depth && summary[k].state == state {
+                                known = true
+                                break
+                            }
+                        }
+                        if !known { summary.push(SummaryEntry { at: s.nodes[node].at, depth, state }) }
+                    }
+                }
+            }
+            if links == 0 { stops = true }
+            if takes {
+                let trees = if stops { std.mem.replace(mut walks[i].trees, []) } else { walks[i].trees.clone() }
+                trees.reverse()
+                s.add_slice(mut slices, version, node, move trees)
+            }
+            if stops {
+                let _ = walks.remove(i) catch { std.NotFound { .. } => { break } }
+                size -= 1
+                continue
+            }
+            for j in 1..links + 1 {
+                let at = i
+                let link = s.nodes[node].link
+                if j < links {
+                    if walks.len() >= MAX_ITERATORS { continue }
+                    link = s.link(node, j)
+                    at = walks.len()
+                    walks.push(Walk { node, trees: walks[i].trees.clone(), count: walks[i].count })
+                }
+                walks[at].node = link.node
+                if link.tree == NONE {
+                    walks[at].count += 1
+                    continue
+                }
+                if pop != .Summary { walks[at].trees.push(link.tree) }
+                if !f.nodes[link.tree].is(EXTRA) { walks[at].count += 1 }
+            }
+            i += 1
+        }
+    }
+    slices
+}
+
+fn Stack.pop_count(mut s: Stack, f: Forest, version: u64, count: u32) -> Vec<Slice> {
+    // Nearly always there is only one way down.
+    let node = s.heads[version].node
+    let trees: Vec<u32> = []
+    let left = count
+    while left > 0 && s.nodes[node].links == 1 {
+        let link = s.nodes[node].link
+        if link.tree != NONE { trees.push(link.tree) }
+        if link.tree == NONE || !f.nodes[link.tree].is(EXTRA) { left -= 1 }
+        node = link.node
+    }
+    if left == 0 {
+        trees.reverse()
+        let slices: Vec<Slice> = []
+        s.add_slice(mut slices, version, node, move trees)
+        return slices
+    }
+    let none: Vec<SummaryEntry> = []
+    s.walk(f, version, .Count, count, mut none)
+}
+
+fn Stack.pop_error(mut s: Stack, f: Forest, version: u64) -> Vec<u32> {
+    let node = s.heads[version].node
+    for i in 0..s.nodes[node].links {
+        let tree = s.link(node, i).tree
+        if tree != NONE && f.nodes[tree].sym == SYM_ERROR {
+            let none: Vec<SummaryEntry> = []
+            let slices = s.walk(f, version, .Error, 0, mut none)
+            if slices.len() > 0 {
+                s.renumber(slices[0].version, version)
+                return std.mem.replace(mut slices[0].trees, [])
+            }
+            break
+        }
+    }
+    []
+}
+
+fn Stack.pop_all(mut s: Stack, f: Forest, version: u64) -> Vec<Slice> {
+    let none: Vec<SummaryEntry> = []
+    s.walk(f, version, .All, 0, mut none)
+}
+
+fn Stack.record_summary(mut s: Stack, f: Forest, version: u64, max_depth: u32) {
+    let summary: Vec<SummaryEntry> = []
+    let _ = s.walk(f, version, .Summary, max_depth, mut summary)
+    s.heads[version].summary = move summary
+    s.heads[version].has_summary = true
+}
+
+// ---- Versions --------------------------------------------------------------------------------------------
+
+fn Stack.state(s: Stack, version: u64) -> u32 { s.nodes[s.heads[version].node].state }
+
+fn Stack.at(s: Stack, version: u64) -> Length { s.nodes[s.heads[version].node].at }
+
+fn Stack.dynamic(s: Stack, version: u64) -> i32 { s.nodes[s.heads[version].node].dynamic }
+
+fn Stack.is(s: Stack, version: u64, status: Status) -> bool { s.heads[version].status == status }
+
+fn Stack.halted_count(s: Stack) -> u64 {
+    let n: u64 = 0
+    for h in s.heads {
+        if h.status == .Halted { n += 1 }
+    }
+    n
+}
+
+fn Stack.error_cost(s: Stack, version: u64) -> u32 {
+    let n = s.nodes[s.heads[version].node]
+    if s.heads[version].status == .Paused || (n.state == ERROR_STATE && n.link.tree == NONE) { n.cost + COST_RECOVERY } else { n.cost }
+}
+
+fn Stack.count_since_error(mut s: Stack, version: u64) -> u32 {
+    let count = s.nodes[s.heads[version].node].count
+    if count < s.heads[version].count_at_error { s.heads[version].count_at_error = count }
+    count - s.heads[version].count_at_error
+}
+
+fn Stack.remove(mut s: Stack, version: u64) {
+    let node = s.heads[version].node
+    let _ = s.heads.remove(version) catch { std.NotFound { .. } => { return } }
+    s.release(node)
+}
+
+/// Replace a version by a later one.
+fn Stack.renumber(mut s: Stack, from: u64, to: u64) {
+    if from == to { return }
+    let head = s.heads.remove(from) catch { std.NotFound { .. } => { return } }
+    let old = std.mem.replace(mut s.heads[to], move head)
+    if old.has_summary && !s.heads[to].has_summary {
+        s.heads[to].summary = std.mem.replace(mut old.summary, [])
+        s.heads[to].has_summary = true
+    }
+    s.release(old.node)
+}
+
+fn Stack.swap(mut s: Stack, a: u64, b: u64) { s.heads.swap(a, b) }
+
+fn Stack.copy_version(mut s: Stack, version: u64) -> u64 {
+    let node = s.heads[version].node
+    s.nodes[node].refs += 1
+    s.heads.push(Head {
+        node, status: s.heads[version].status, count_at_error: s.heads[version].count_at_error, paused_lookahead: s.heads[version].paused_lookahead
+    })
+    s.heads.len() - 1
+}
+
+fn Stack.can_merge(s: Stack, a: u64, b: u64) -> bool {
+    if s.heads[a].status != .Active || s.heads[b].status != .Active { return false }
+    let x = s.nodes[s.heads[a].node]
+    let y = s.nodes[s.heads[b].node]
+    x.state == y.state && x.at.bytes == y.at.bytes && x.cost == y.cost
+}
+
+/// Merge version `b` into `a`, if that is possible.
+fn Stack.merge(mut s: Stack, f: Forest, a: u64, b: u64) -> bool {
+    if !s.can_merge(a, b) { return false }
+    let node = s.heads[a].node
+    let other = s.heads[b].node
+    for i in 0..s.nodes[other].links {
+        let link = s.link(other, i)
+        s.add_link(f, node, link)
+    }
+    if s.nodes[node].state == ERROR_STATE { s.heads[a].count_at_error = s.nodes[node].count }
+    s.remove(b)
+    true
+}
+
+fn Stack.pause(mut s: Stack, version: u64, lookahead: u32) {
+    s.heads[version].status = .Paused
+    s.heads[version].paused_lookahead = lookahead
+    s.heads[version].count_at_error = s.nodes[s.heads[version].node].count
+}
+
+fn Stack.resume(mut s: Stack, version: u64) -> u32 {
+    s.heads[version].status = .Active
+    std.mem.replace(mut s.heads[version].paused_lookahead, NONE)
+}

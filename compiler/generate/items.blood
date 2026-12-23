@@ -1,0 +1,432 @@
+namespace ts.gen
+
+// A parse item is a production with a position in it. What makes two items the same is packed
+// into its `key`: the position in the top 12 bits, then 20 bits for the variable, then a rank
+// that stands for the content of the production as seen from that position. Items that only
+// differ in what was already matched usually share a rank, so that their states can be shared.
+// Keys order items the way upstream does, which decides the order of states.
+
+@derive(Copy)
+pub struct Item {
+    pub key: u64
+    pub prod: u32
+    /// The tokens that can follow the item, as a lookahead set.
+    pub follow: u32
+    /// The reserved words that apply after the item.
+    pub reserved: u32
+    /// A hidden child with fields has been matched. The symbols before the position matter then.
+    pub inherits: bool
+}
+
+/// The variable of the item that starts everything.
+pub const START_VAR: u32 = 0xF_FFFF
+
+pub fn Item.pos(x: Item) -> u32 { (x.key >> 52u32).to_u32() }
+
+pub fn Item.variable(x: Item) -> u32 { ((x.key >> 32u32) & 0xF_FFFF).to_u32() }
+
+pub struct ItemRanks {
+    /// Where the production's positions start in the next two.
+    first: Vec<u32>
+    /// The rank at each position, without and with regard to the symbols before it.
+    plain: Vec<u32>
+    exact: Vec<u32>
+}
+
+pub fn ItemRanks.key(r: ItemRanks, variable: u32, prod: u32, pos: u32, inherits: bool) -> u64 {
+    let at = r.first[prod] + pos
+    let rank = if inherits { r.exact[at] } else { r.plain[at] }
+    (pos.to_u64() << 52u32) | (variable.to_u64() << 32u32) | rank.to_u64()
+}
+
+/// What a step is compared by, from the most to the least important.
+struct StepOrder {
+    /// Alias and field.
+    label: u64
+    sym: u32
+    prec: u64
+    reserved: u32
+}
+
+priv fn prec_order(p: Prec, assoc: u8, ranks: Vec<u32>) -> u64 {
+    let val: u64 = if p.tag == PREC_NAME {
+        ranks[p.val.to_u32()].to_u64()
+    } else if p.tag == PREC_INT {
+        (p.val.to_i64() + 0x8000_0000).to_u64()
+    } else {
+        0
+    }
+    (p.tag.to_u64() << 40u32) | (val << 4u32) | assoc.to_u64()
+}
+
+/// Rank every position of every production. The start production is the last one.
+pub fn rank_items(g: Grammar) -> ItemRanks {
+    // Strings are compared by value.
+    let names: Vec<u32> = []
+    for i in 1..g.rules.strs.names.len() { names.push(i.to_u32()) }
+    names.sort_by { a, b => g.rules.strs.names[a].cmp(g.rules.strs.names[b]) }
+    let by_name: Vec<u32> = Vec.filled(g.rules.strs.names.len(), 0)
+    for i in 0..names.len() { by_name[names[i]] = (i + 1).to_u32() }
+
+    let orders: Vec<StepOrder> = []
+    for s in g.steps {
+        let alias: u64 = if s.alias == 0 { 0 } else { by_name[alias_value(s.alias)].to_u64() * 2 + (s.alias & 1).to_u64() }
+        orders.push(StepOrder {
+            label: (alias << 32u32) | (if s.field == 0 { 0u64 } else { by_name[s.field].to_u64() })
+            sym: s.sym
+            prec: prec_order(s.prec, s.assoc, by_name)
+            reserved: s.reserved
+        })
+    }
+
+    let start = (g.prods.len() - 1).to_u32()
+    let positions: Vec<(u32, u32)> = []
+    for i in 0..start + 1 {
+        // Upstream has the start production first.
+        let prod = if i == 0 { start } else { i - 1 }
+        for pos in 0..g.prods[prod].len + 1 { positions.push((prod, pos)) }
+    }
+    let sorted: Vec<u32> = []
+    for i in 0..positions.len() { sorted.push(i.to_u32()) }
+    sorted.sort_by { a, b => compare(g, orders, positions[a], positions[b]) }
+    let classes: Vec<u64> = Vec.filled(positions.len(), 0)
+    let class: u64 = 0
+    for i in 0..sorted.len() {
+        if i > 0 && compare(g, orders, positions[sorted[i - 1]], positions[sorted[i]]) != .Equal { class += 1 }
+        classes[sorted[i]] = class
+    }
+
+    // Number the classes refined by the symbols before the position, in the order in which
+    // upstream comes across them.
+    let list: Vec<u64> = []
+    for i in 0..positions.len() { list.push((classes[i] << 32u32) | i) }
+    sort_like_rust(mut list)
+    let r = ItemRanks { first: [], plain: [], exact: [] }
+    for p in g.prods {
+        r.first.push(r.plain.len().to_u32())
+        for _ in 0..p.len + 1 {
+            r.plain.push(0)
+            r.exact.push(0)
+        }
+    }
+    let prefixes: Vec<u32> = Vec.filled(r.plain.len(), 0)
+    let prefix_ids = Memo.new()
+    for i in 0..g.prods.len() {
+        let at = r.first[i]
+        let prefix: u32 = 0
+        for pos in 0..g.prods[i].len {
+            prefix = prefix_ids.number((prefix.to_u64() << 32u32) | g.steps[g.prods[i].start + pos].sym.to_u64()) + 1
+            prefixes[at + pos + 1] = prefix
+        }
+    }
+    let exact_ids = Memo.new()
+    let first_of_class: u32 = 0
+    let last: u64 = NONE32.to_u64()
+    for e in list {
+        let c = e >> 32u32
+        let (prod, pos) = positions[e & 0xFFFF_FFFF]
+        let at = r.first[prod] + pos
+        let id = exact_ids.number((c << 32u32) | prefixes[at].to_u64())
+        if c != last { first_of_class = id }
+        last = c
+        // Leave room before each class's exact ranks for its plain one.
+        r.plain[at] = first_of_class + c.to_u32()
+        r.exact[at] = id + c.to_u32() + 1
+    }
+    r
+}
+
+priv fn compare(g: Grammar, orders: Vec<StepOrder>, x: (u32, u32), y: (u32, u32)) -> Ordering {
+    let p = g.prods[x.0]
+    let q = g.prods[y.0]
+    if p.dynamic != q.dynamic { return p.dynamic.cmp(q.dynamic) }
+    if p.needs_eof != q.needs_eof { return if q.needs_eof { .Less } else { .Greater } }
+    if p.len != q.len { return p.len.cmp(q.len) }
+    let before: u64 = if x.1 > 0 { orders[p.start + x.1 - 1].prec } else { 0 }
+    let before_y: u64 = if y.1 > 0 { orders[q.start + y.1 - 1].prec } else { 0 }
+    if before != before_y { return before.cmp(before_y) }
+    if x.1 != y.1 { return x.1.cmp(y.1) }
+    for i in 0..p.len {
+        let s = p.start + i
+        let t = q.start + i
+        if i >= x.1 {
+            if orders[s].sym != orders[t].sym { return orders[s].sym.cmp(orders[t].sym) }
+            if orders[s].prec != orders[t].prec { return orders[s].prec.cmp(orders[t].prec) }
+        }
+        if orders[s].label != orders[t].label { return orders[s].label.cmp(orders[t].label) }
+        if i >= x.1 && orders[s].reserved != orders[t].reserved { return orders[s].reserved.cmp(orders[t].reserved) }
+    }
+    .Equal
+}
+
+// ---- Closures ----------------------------------------------------------------------------
+
+/// A variable whose productions can start where some other variable can.
+@derive(Copy)
+struct Addition {
+    variable: u32
+    /// What can follow it there.
+    follow: u32
+    reserved: u32
+    /// It can also be followed by whatever follows the other variable.
+    at_end: bool
+    /// The word token can follow it.
+    has_word: bool
+}
+
+@derive(Copy)
+struct FirstItem {
+    key: u64
+    prod: u32
+    needs_eof: bool
+}
+
+/// Everything needed to expand an item set with the items its non-terminals stand for.
+pub struct ItemSets {
+    pub ranks: ItemRanks
+    pub sets: SetPool
+    /// By column, and for non-terminals by the column count plus their index: the tokens it can
+    /// start with, those it can end with, and the reserved word set at its start.
+    pub first: Vec<u32>
+    pub last: Vec<u32>
+    pub first_reserved: Vec<u32>
+    additions: Vec<Vec<Addition>>
+    /// The items at the start of a variable, by key.
+    openings: Vec<Vec<FirstItem>>
+    eof_only: u32
+    has_inlined: bool
+
+    // Scratch space for the variables in the closure at hand.
+    follow: Vec<u32>
+    reserved: Vec<u32>
+    used: Vec<u64>
+}
+
+/// The index of a symbol in the tables that have non-terminals after the columns.
+pub fn SetPool.slot(p: SetPool, sym: u32) -> u32 {
+    if is_non_terminal(sym) { p.columns() + sym_index(sym) } else { p.column(sym) }
+}
+
+pub fn ItemSets.new(g: Grammar) -> ItemSets {
+    let columns = (g.tokens.len() + g.externals.len() + 2).to_u32()
+    let x = ItemSets {
+        ranks: rank_items(g)
+        sets: SetPool.new(g.tokens.len(), g.externals.len())
+        first: []
+        last: []
+        first_reserved: Vec.filled(columns.to_u64() + g.variables.len(), 0)
+        additions: []
+        openings: []
+        eof_only: 0
+        has_inlined: g.inlined.len() > 0
+        follow: Vec.filled(g.variables.len(), 0)
+        reserved: Vec.filled(g.variables.len(), 0)
+        used: Vec.filled(g.variables.len() / 64 + 1, 0)
+    }
+    x.eof_only = x.sets.of([SYM_END])
+    for c in 0..columns {
+        let sym = x.sets.symbol(c)
+        let id = x.sets.of([sym])
+        x.first.push(id)
+        x.last.push(id)
+    }
+    for i in 0..g.variables.len() {
+        let at = x.sets.columns() + i.to_u32()
+        let reserved: u32 = 0
+        let first = edge_tokens(mut x.sets, g, i.to_u32(), true, mut reserved)
+        x.first.push(first)
+        x.first_reserved[at] = reserved
+        let ignored: u32 = 0
+        let last = edge_tokens(mut x.sets, g, i.to_u32(), false, mut ignored)
+        x.last.push(last)
+    }
+    for i in 0..g.variables.len() {
+        let items: Vec<FirstItem> = []
+        for prod in g.variables[i].first..g.variables[i].last {
+            let ids = g.inlined.lookup(inline_key(prod, 0)) ?? [prod]
+            for id in ids {
+                let key = x.ranks.key(i.to_u32(), id, 0, false)
+                let known = false
+                for it in items {
+                    if it.key == key { known = true }
+                }
+                if !known { items.push(FirstItem { key, prod: id, needs_eof: g.prods[id].needs_eof }) }
+            }
+        }
+        items.sort_by { a, b => a.key.cmp(b.key) }
+        x.openings.push(move items)
+    }
+    for i in 0..g.variables.len() {
+        let list = additions_of(mut x, g, i.to_u32())
+        x.additions.push(move list)
+    }
+    x
+}
+
+/// The tokens that a variable can start (or end) with.
+priv fn edge_tokens(mut sets: SetPool, g: Grammar, variable: u32, at_start: bool, mut reserved: u32) -> u32 {
+    let row = sets.blank()
+    let seen: Vec<bool> = Vec.filled(g.variables.len(), false)
+    let work: Vec<u32> = [variable]
+    let i: u64 = 0
+    while i < work.len() {
+        let v = g.variables[work[i]]
+        i += 1
+        for p in v.first..v.last {
+            let prod = g.prods[p]
+            if prod.len == 0 { continue }
+            let step = g.steps[if at_start { prod.start } else { prod.start + prod.len - 1 }]
+            if !is_non_terminal(step.sym) {
+                set_bit(mut row, sets.column(step.sym))
+            } else if !seen[sym_index(step.sym)] {
+                seen[sym_index(step.sym)] = true
+                work.push(sym_index(step.sym))
+            }
+            if step.reserved > reserved { reserved = step.reserved }
+        }
+    }
+    sets.intern(row)
+}
+
+/// The variables that can start where `variable` does, itself included.
+priv fn additions_of(mut x: ItemSets, g: Grammar, variable: u32) -> Vec<Addition> {
+    let found: Vec<Addition> = []
+    let at: Vec<u32> = Vec.filled(g.variables.len(), NONE32)
+    let work: Vec<Addition> = [Addition { variable, follow: 0, reserved: 0, at_end: true, has_word: false }]
+    while work.len() > 0 {
+        let w = work.pop() catch { std.NotFound { .. } => { break } }
+        let k = at[w.variable]
+        if k == NONE32 {
+            at[w.variable] = found.len().to_u32()
+            found.push(w)
+            if w.follow == 0 && w.reserved == 0 && !w.at_end { continue }
+        } else {
+            let old = found[k]
+            let follow = x.sets.union(old.follow, w.follow)
+            let grew = follow != old.follow || w.reserved > old.reserved || (w.at_end && !old.at_end)
+            if !grew { continue }
+            found[k].follow = follow
+            if w.reserved > old.reserved { found[k].reserved = w.reserved }
+            if w.at_end { found[k].at_end = true }
+        }
+        let v = g.variables[w.variable]
+        for p in v.first..v.last {
+            let prod = g.prods[p]
+            if prod.len == 0 { continue }
+            let sym = g.steps[prod.start].sym
+            if !is_non_terminal(sym) { continue }
+            let next = Addition { variable: sym_index(sym), follow: 0, reserved: 0, at_end: false, has_word: false }
+            if prod.len > 1 {
+                let slot = x.sets.slot(g.steps[prod.start + 1].sym)
+                next.follow = x.first[slot]
+                next.reserved = x.first_reserved[slot]
+            } else if prod.needs_eof {
+                next.follow = x.eof_only
+            } else {
+                next.follow = w.follow
+                next.reserved = w.reserved
+                next.at_end = w.at_end
+            }
+            work.push(next)
+        }
+    }
+    let out: Vec<Addition> = []
+    for a in found {
+        if g.is_inlined(sym_non_terminal(a.variable.to_u64())) { continue }
+        let kept = a
+        kept.has_word = g.word != SYM_NONE && x.sets.has_symbol(a.follow, g.word)
+        out.push(kept)
+    }
+    out
+}
+
+/// Add an item to a set ordered by key, or widen the one with the same key.
+pub fn insert_item(mut items: Vec<Item>, mut sets: SetPool, it: Item) {
+    let i = items.len()
+    while i > 0 && items[i - 1].key > it.key { i -= 1 }
+    if i > 0 && items[i - 1].key == it.key {
+        items[i - 1].follow = sets.union(items[i - 1].follow, it.follow)
+        if it.reserved > items[i - 1].reserved { items[i - 1].reserved = it.reserved }
+        return
+    }
+    items.push(it)
+    let j = items.len() - 1
+    while j > i {
+        items[j] = items[j - 1]
+        j -= 1
+    }
+    items[i] = it
+}
+
+/// Fill `out` with a kernel's items and all the items they imply, by key.
+pub fn ItemSets.expand(mut x: ItemSets, g: Grammar, kernel: Vec<Item>, mut out: Vec<Item>) {
+    let own: Vec<Item> = []
+    for it in kernel {
+        if x.has_inlined {
+            if g.inlined.index_of_opt(inline_key(it.prod, it.pos())) is .Some(at) {
+                for id in g.inlined.values_view()[at] {
+                    let other = it
+                    other.prod = id
+                    other.key = x.ranks.key(it.variable(), id, it.pos(), it.inherits)
+                    expand_item(mut x, g, other)
+                    insert_item(mut own, mut x.sets, other)
+                }
+                continue
+            }
+        }
+        expand_item(mut x, g, it)
+        insert_item(mut own, mut x.sets, it)
+    }
+    out.clear()
+    for w in 0..x.used.len() {
+        let word = x.used[w]
+        x.used[w] = 0
+        while word != 0 {
+            let v = w * 64 + word.trailing_zeros()
+            word &= word - 1
+            for f in x.openings[v] {
+                out.push(Item {
+                    key: f.key
+                    prod: f.prod
+                    follow: if f.needs_eof { x.eof_only } else { x.follow[v] }
+                    reserved: if f.needs_eof { 0u32 } else { x.reserved[v] }
+                    inherits: false
+                })
+            }
+        }
+    }
+    out.append_copy(own)
+}
+
+/// Take in the variables that can start at an item's position.
+priv fn expand_item(mut x: ItemSets, g: Grammar, it: Item) {
+    let p = g.prods[it.prod]
+    let pos = it.pos()
+    if pos >= p.len { return }
+    let sym = g.steps[p.start + pos].sym
+    if !is_non_terminal(sym) { return }
+    let follow = it.follow
+    let reserved = it.reserved
+    if pos + 1 < p.len {
+        let slot = x.sets.slot(g.steps[p.start + pos + 1].sym)
+        follow = x.first[slot]
+        reserved = x.first_reserved[slot]
+    }
+    let word_follows = g.word != SYM_NONE && x.sets.has_symbol(follow, g.word)
+    let index = sym_index(sym)
+    for a in x.additions[index] {
+        let v = a.variable
+        if !test_bit(x.used, v) {
+            set_bit(mut x.used, v)
+            x.follow[v] = 0
+            x.reserved[v] = 0
+        }
+        let all = x.sets.union(x.follow[v], a.follow)
+        if a.has_word && a.reserved > x.reserved[v] { x.reserved[v] = a.reserved }
+        if a.at_end {
+            all = x.sets.union(all, follow)
+            if word_follows && reserved > x.reserved[v] { x.reserved[v] = reserved }
+        }
+        x.follow[v] = all
+    }
+}

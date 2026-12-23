@@ -1,0 +1,231 @@
+namespace ts.gen
+
+// Upstream orders some lists with Rust's unstable sort, and where equal elements end up shows
+// in the generated parser. So this is that algorithm (ipnsort, by Lukas Bergdoll and Orson
+// Peters, in Rust's core library), step for step, for elements of at most eight bytes.
+//
+// An element is a `u64`: its key in the upper half and anything in the lower half. Only the
+// keys are compared.
+
+priv fn less(a: u64, b: u64) -> bool { (a >> 32u32) < (b >> 32u32) }
+
+pub fn sort_like_rust(mut v: Vec<u64>) {
+    let n = v.len()
+    if n < 2 { return }
+    if n <= 20 {
+        insertion_sort(mut v, 0, n, 1)
+        return
+    }
+    let run: u64 = 2
+    if less(v[1], v[0]) {
+        while run < n && less(v[run], v[run - 1]) { run += 1 }
+        if run == n {
+            for i in 0..n / 2 { swap(mut v, i, n - 1 - i) }
+            return
+        }
+    } else {
+        while run < n && !less(v[run], v[run - 1]) { run += 1 }
+        if run == n { return }
+    }
+    let log: u32 = 0
+    while (n | 1) >> (log + 1) != 0 { log += 1 }
+    quicksort(mut v, 0, n, 0, false, 2 * log)
+}
+
+priv fn swap(mut v: Vec<u64>, i: u64, j: u64) {
+    let x = v[i]
+    v[i] = v[j]
+    v[j] = x
+}
+
+/// Sort `v[lo..hi]`. If there is an `ancestor`, no element is less than it.
+priv fn quicksort(mut v: Vec<u64>, from: u64, hi: u64, above: u64, bounded: bool, depth: u32) {
+    let lo = from
+    let ancestor = above
+    let has_ancestor = bounded
+    let limit = depth
+    while true {
+        if hi - lo <= 32 {
+            small_sort(mut v, lo, hi)
+            return
+        }
+        if limit == 0 {
+            heapsort(mut v, lo, hi)
+            return
+        }
+        limit -= 1
+        let pivot = choose_pivot(v, lo, hi - lo)
+        if has_ancestor && !less(ancestor, v[pivot]) {
+            // Everything equal to the pivot goes to the left, and is then in place.
+            lo = partition(mut v, lo, hi, pivot, true) + 1
+            has_ancestor = false
+            continue
+        }
+        let mid = partition(mut v, lo, hi, pivot, false)
+        quicksort(mut v, lo, mid, ancestor, has_ancestor, limit)
+        ancestor = v[mid]
+        has_ancestor = true
+        lo = mid + 1
+    }
+}
+
+/// Move the elements less than the pivot (or equal, if `or_equal`) before it. Returns where the
+/// pivot is then.
+priv fn partition(mut v: Vec<u64>, lo: u64, hi: u64, pivot_at: u64, or_equal: bool) -> u64 {
+    swap(mut v, lo, pivot_at)
+    let pivot = v[lo]
+    let base = lo + 1
+    if base == hi { return lo }
+    let first = v[base]
+    let gap = base
+    let left = base
+    for right in base + 1..hi {
+        let x = v[right]
+        v[gap] = v[left]
+        v[left] = x
+        gap = right
+        if (if or_equal { !less(pivot, x) } else { less(x, pivot) }) { left += 1 }
+    }
+    v[gap] = v[left]
+    v[left] = first
+    if (if or_equal { !less(pivot, first) } else { less(first, pivot) }) { left += 1 }
+    let at = left - 1
+    swap(mut v, lo, at)
+    at
+}
+
+priv fn choose_pivot(v: Vec<u64>, lo: u64, len: u64) -> u64 {
+    let n = len / 8
+    let a = lo
+    let b = lo + n * 4
+    let c = lo + n * 7
+    if len < 64 { median3(v, a, b, c) } else { median3_rec(v, a, b, c, n) }
+}
+
+priv fn median3_rec(v: Vec<u64>, a: u64, b: u64, c: u64, n: u64) -> u64 {
+    if n * 8 < 64 { return median3(v, a, b, c) }
+    let m = n / 8
+    median3(v,
+        median3_rec(v, a, a + m * 4, a + m * 7, m),
+        median3_rec(v, b, b + m * 4, b + m * 7, m),
+        median3_rec(v, c, c + m * 4, c + m * 7, m))
+}
+
+priv fn median3(v: Vec<u64>, a: u64, b: u64, c: u64) -> u64 {
+    let x = less(v[a], v[b])
+    if x != less(v[a], v[c]) { return a }
+    if less(v[b], v[c]) != x { c } else { b }
+}
+
+/// Sort `v[lo..hi]`, whose first `sorted` elements are in order.
+priv fn insertion_sort(mut v: Vec<u64>, lo: u64, hi: u64, sorted: u64) {
+    for i in lo + sorted..hi {
+        let x = v[i]
+        let j = i
+        while j > lo && less(x, v[j - 1]) {
+            v[j] = v[j - 1]
+            j -= 1
+        }
+        v[j] = x
+    }
+}
+
+/// Compare and swap by a list of pairs of positions.
+priv fn network(mut v: Vec<u64>, lo: u64, pairs: [u8]) {
+    let i: u64 = 0
+    while i < pairs.len() {
+        let a = lo + pairs[i].to_u64()
+        let b = lo + pairs[i + 1].to_u64()
+        if less(v[b], v[a]) { swap(mut v, a, b) }
+        i += 2
+    }
+}
+
+priv fn small_sort(mut v: Vec<u64>, lo: u64, hi: u64) {
+    let n = hi - lo
+    if n < 2 { return }
+    if n < 18 {
+        presort(mut v, lo, hi)
+        return
+    }
+    let half = n / 2
+    presort(mut v, lo, lo + half)
+    presort(mut v, lo + half, hi)
+    // A stable merge.
+    let out: Vec<u64> = Vec.with_capacity(n)
+    let i = lo
+    let j = lo + half
+    while out.len() < n {
+        if j == hi || (i < lo + half && !less(v[j], v[i])) {
+            out.push(v[i])
+            i += 1
+        } else {
+            out.push(v[j])
+            j += 1
+        }
+    }
+    for k in 0..n { v[lo + k] = out[k] }
+}
+
+priv fn presort(mut v: Vec<u64>, lo: u64, hi: u64) {
+    let n = hi - lo
+    if n >= 13 {
+        network(mut v, lo, [
+        0, 12, 1, 10, 2, 9, 3, 7, 5, 11, 6, 8, 1, 6, 2, 3, 4, 11, 7, 9, 8, 10, 0, 4, 1, 2,
+        3, 6, 7, 8, 9, 10, 11, 12, 4, 6, 5, 9, 8, 11, 10, 12, 0, 5, 3, 8, 4, 7, 6, 11, 9, 10,
+        0, 1, 2, 5, 6, 9, 7, 8, 10, 11, 1, 3, 2, 4, 5, 6, 9, 10, 1, 2, 3, 4, 5, 7, 6, 8,
+        2, 3, 4, 5, 6, 7, 8, 9, 3, 4, 5, 6,
+    ])
+        insertion_sort(mut v, lo, hi, 13)
+    } else if n >= 9 {
+        network(mut v, lo, [
+        0, 3, 1, 7, 2, 5, 4, 8, 0, 7, 2, 4, 3, 8, 5, 6, 0, 2, 1, 3, 4, 5, 7, 8, 1, 4,
+        3, 6, 5, 7, 0, 1, 2, 4, 3, 5, 6, 8, 2, 3, 4, 5, 6, 7, 1, 2, 3, 4, 5, 6,
+    ])
+        insertion_sort(mut v, lo, hi, 9)
+    } else {
+        insertion_sort(mut v, lo, hi, 1)
+    }
+}
+
+priv fn heapsort(mut v: Vec<u64>, lo: u64, hi: u64) {
+    let n = hi - lo
+    let i = n + n / 2
+    while i > 0 {
+        i -= 1
+        let node: u64 = 0
+        let end = n
+        if i >= n {
+            node = i - n
+        } else {
+            swap(mut v, lo, lo + i)
+            end = i
+        }
+        while true {
+            let child = 2 * node + 1
+            if child >= end { break }
+            if child + 1 < end && less(v[lo + child], v[lo + child + 1]) { child += 1 }
+            if !less(v[lo + node], v[lo + child]) { break }
+            swap(mut v, lo + node, lo + child)
+            node = child
+        }
+    }
+}
+
+test "sorting like Rust does" {
+    // The digests are of what `sort_unstable_by_key` makes of the same elements.
+    let expected: Vec<(u64, u64)> = [(5, 32740), (20, 877568741), (21, 61049957), (33, 674194563), (100, 231034090), (1000, 160345033), (20000, 728739876)]
+    for (n, wanted) in expected {
+        let v: Vec<u64> = []
+        let x: u64 = 12345
+        for i in 0..n {
+            x = (x * 1103515245 + 12345) % 2147483648
+            v.push((((x >> 16u32) % (n / 4 + 1)) << 32u32) | i)
+        }
+        sort_like_rust(mut v)
+        for i in 1..n { assert (v[i - 1] >> 32u32) <= (v[i] >> 32u32) }
+        let digest: u64 = 0
+        for e in v { digest = (digest * 31 + (e & 0xFFFF_FFFF)) % 1000000007 }
+        assert digest == wanted
+    }
+}

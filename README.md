@@ -41,6 +41,8 @@ A bundle of tree-sitter grammars.
 | YAML (1.2) | [languages/yaml](languages/yaml) | none |
 | Zig | [languages/zig](languages/zig) | none |
 
+[compiler](compiler) is a port of tree-sitter itself to [Blood](https://github.com/anomalyco/blood). It uses the languages above as a test suite.
+
 ## On the web
 
 `bun run build:debug` writes a self-contained web package to `dist/`:

@@ -1,0 +1,18 @@
+namespace ts.gen
+
+/// Add the numbers of all bits that are set to a list, counting from `base`.
+fn push_bits(bits: Vec<u64>, base: u32, mut out: Vec<u32>) {
+    for w in 0..bits.len() {
+        let word = bits[w]
+        while word != 0 {
+            out.push(base + (w * 64).to_u32() + word.trailing_zeros().to_u32())
+            word &= word - 1
+        }
+    }
+}
+
+test "bits as numbers" {
+    let out: Vec<u32> = [7]
+    push_bits([5, 0, 1], 10, mut out)
+    assert out == [7, 10, 12, 138]
+}

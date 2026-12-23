@@ -1,0 +1,739 @@
+namespace ts.rt
+
+// Compiling queries. The steps of all patterns are in one list; alternatives and repetitions
+// are steps that go somewhere else.
+
+@derive(Copy, Eq, Show)
+pub enum QueryProblem {
+    Syntax
+    NodeType
+    Field
+    Capture
+    /// The grammar has no nodes like that.
+    Structure
+}
+
+@derive(Show)
+pub struct QueryError {
+    problem: QueryProblem
+    /// Where, in bytes.
+    at: u32
+}
+
+/// How often something is there: `least` is 0 or 1, and `most` is 0, 1 or 2 for many.
+@derive(Copy, Eq, Show)
+pub struct Quantifier {
+    pub least: u8 = 0
+    pub most: u8 = 0
+}
+
+const ONCE: Quantifier = Quantifier { least: 1, most: 1 }
+
+priv fn smaller(a: u8, b: u8) -> u8 { if a < b { a } else { b } }
+
+priv fn larger(a: u8, b: u8) -> u8 { if a > b { a } else { b } }
+
+priv fn Quantifier.times(a: Quantifier, b: Quantifier) -> Quantifier { Quantifier { least: a.least * b.least, most: smaller(a.most * b.most, 2) } }
+
+priv fn Quantifier.either(a: Quantifier, b: Quantifier) -> Quantifier { Quantifier { least: smaller(a.least, b.least), most: larger(a.most, b.most) } }
+
+priv fn Quantifier.both(a: Quantifier, b: Quantifier) -> Quantifier { Quantifier { least: larger(a.least, b.least), most: smaller(a.most + b.most, 2) } }
+
+/// The depth of the step after a pattern.
+const DONE: u32 = 0xFFFF
+/// Matches any node.
+const WILDCARD: u32 = 0
+const MAX_CAPTURES: u64 = 3
+
+@derive(Copy)
+struct QueryStep {
+    sym: u32
+    depth: u32
+    supertype: u32 = 0
+    field: u32 = 0
+    captures: [u32; 3] = [NONE, NONE, NONE]
+    /// Another step that may be next.
+    other: u32 = NONE
+    /// Where in `negated` the fields that must not be there are, or 0.
+    negated: u32 = 0
+    is_named: bool = false
+    /// There is nothing named between it and the step before.
+    is_immediate: bool = false
+    is_last_child: bool = false
+    /// Goes on with the step after it, and with `other`.
+    is_pass_through: bool = false
+    /// Goes on with `other` only.
+    is_dead_end: bool = false
+    is_in_alternation: bool = false
+    has_captures: bool = false
+    /// Once here, the pattern always matches; or at least what is in the same parent.
+    root_guaranteed: bool = false
+    parent_guaranteed: bool = false
+    is_missing: bool = false
+    /// `other` is there to leave out something optional.
+    other_is_skip: bool = false
+}
+
+@derive(Copy)
+struct Entry {
+    step: u32
+    pattern: u32
+    /// The pattern is for one node, and not for siblings.
+    is_rooted: bool
+}
+
+struct Pattern {
+    first_step: u32
+    end_step: u32 = 0
+    first_predicate: u32
+    end_predicate: u32 = 0
+    start: u32
+    end: u32 = 0
+    is_non_local: bool = false
+    quantifiers: Vec<Quantifier> = []
+}
+
+/// Part of a predicate such as `(#eq? @name "text")`. Its name is the first.
+pub enum PredicatePart {
+    Capture(u32)
+    Text(str)
+    /// The predicate ends.
+    End
+}
+
+pub struct Query {
+    /// By number.
+    pub captures: Vec<str> = []
+    steps: Vec<QueryStep> = []
+    /// Where patterns can start, by the symbol of the step. Wildcards are first.
+    entries: Vec<Entry> = []
+    wildcards: u32 = 0
+    patterns: Vec<Pattern> = []
+    predicates: Vec<PredicatePart> = []
+    /// Lists of fields that end with 0.
+    negated: Vec<u32> = [0]
+    /// Where steps are in the text: `(step, byte)`.
+    places: Vec<(u32, u32)> = []
+    /// Repetitions that patterns for siblings can match in, in order.
+    repeats: Vec<u32> = []
+}
+
+pub fn Query.pattern_count(q: Query) -> u32 { q.patterns.len().to_u32() }
+
+/// Where a pattern is in the text of the query.
+pub fn Query.pattern_place(q: Query, pattern: u32) -> (u32, u32) { (q.patterns[pattern].start, q.patterns[pattern].end) }
+
+/// Whether a pattern is for one node, and not for siblings.
+pub fn Query.is_rooted(q: Query, pattern: u32) -> bool {
+    for e in q.entries {
+        if e.pattern == pattern && !e.is_rooted { return false }
+    }
+    true
+}
+
+/// Whether what a pattern matches can be spread over a repetition, so that looking at only a
+/// part of the text can miss it.
+pub fn Query.is_non_local(q: Query, pattern: u32) -> bool { q.patterns[pattern].is_non_local }
+
+/// Whether a pattern always matches once it got to a byte of the query.
+pub fn Query.is_guaranteed_at(q: Query, byte: u32) -> bool {
+    let step: u32 = NONE
+    for (s, at) in q.places {
+        if at > byte { break }
+        step = s
+    }
+    step < q.steps.len() && q.steps[step].root_guaranteed
+}
+
+/// How often a capture is in a match of a pattern.
+pub fn Query.quantifier(q: Query, pattern: u32, capture: u32) -> Quantifier {
+    if capture < q.patterns[pattern].quantifiers.len() { q.patterns[pattern].quantifiers[capture] } else { Quantifier {} }
+}
+
+/// The predicates of a pattern. What they mean is up to the caller.
+pub fn Query.predicates(q: Query, pattern: u32) -> Vec<Vec<PredicatePart>> {
+    let out: Vec<Vec<PredicatePart>> = []
+    let parts: Vec<PredicatePart> = []
+    for i in q.patterns[pattern].first_predicate..q.patterns[pattern].end_predicate {
+        match q.predicates[i] {
+            .End => { out.push(std.mem.replace(mut parts, [])) }
+            .Capture(c) => { parts.push(.Capture(c)) }
+            .Text(s) => { parts.push(.Text(s.clone())) }
+        }
+    }
+    out
+}
+
+/// Do not report a capture any more.
+pub fn Query.disable_capture(mut q: Query, name: str) {
+    let id = q.capture_named(name)
+    if id == NONE { return }
+    for i in 0..q.steps.len() {
+        let s = q.steps[i]
+        let kept: [u32; 3] = [NONE, NONE, NONE]
+        let n: u64 = 0
+        for c in s.captures {
+            if c != id {
+                kept[n] = c
+                n += 1
+            }
+        }
+        s.captures = kept
+        q.steps[i] = s
+    }
+}
+
+/// Do not match a pattern any more.
+pub fn Query.disable_pattern(mut q: Query, pattern: u32) {
+    let kept: Vec<Entry> = []
+    let wildcards = q.wildcards
+    for i in 0..q.entries.len() {
+        if q.entries[i].pattern != pattern { kept.push(q.entries[i]) } else if i < wildcards { q.wildcards -= 1 }
+    }
+    q.entries = move kept
+}
+
+fn Query.capture_named(q: Query, name: str) -> u32 {
+    for i in 0..q.captures.len() {
+        if q.captures[i] == name { return i.to_u32() }
+    }
+    NONE
+}
+
+// ---- Entries ---------------------------------------------------------------------------------------
+
+fn Query.entry_symbol(q: Query, i: u32) -> u32 { q.steps[q.entries[i].step].sym }
+
+/// The first entry for a symbol, or where one would be.
+fn Query.find_entry(q: Query, sym: u32) -> (u32, bool) {
+    let base = q.wildcards
+    let size = q.entries.len().to_u32() - base
+    if size == 0 { return (base, false) }
+    while size > 1 {
+        let half = size / 2
+        if sym > q.entry_symbol(base + half) { base += half }
+        size -= half
+    }
+    let found = q.entry_symbol(base)
+    if sym > found {
+        base += 1
+        if base < q.entries.len() { found = q.entry_symbol(base) }
+    }
+    (base, sym == found)
+}
+
+priv fn Query.add_entry(mut q: Query, sym: u32, entry: Entry) {
+    let (at, _) = q.find_entry(sym)
+    while at < q.entries.len() && q.entry_symbol(at) == sym && q.entries[at].pattern < entry.pattern { at += 1 }
+    insert_at(mut q.entries, at.to_u64(), entry)
+}
+
+fn insert_at<T: Copy>(mut v: Vec<T>, at: u64, x: T) {
+    v.push(x.clone())
+    let i = v.len() - 1
+    while i > at {
+        v.swap(i, i - 1)
+        i -= 1
+    }
+}
+
+fn remove_at<T: Copy>(mut v: Vec<T>, at: u64) {
+    let i = at
+    while i + 1 < v.len() {
+        v.swap(i, i + 1)
+        i += 1
+    }
+    v.truncate(i)
+}
+
+/// Add a number to an ordered list, if it is not there.
+fn insert_sorted(mut v: Vec<u32>, x: u32) {
+    let i = v.len()
+    while i > 0 && v[i - 1] > x { i -= 1 }
+    if i > 0 && v[i - 1] == x { return }
+    insert_at(mut v, i, x)
+}
+
+// ---- Reading ---------------------------------------------------------------------------------------------
+
+struct Reader {
+    text: str
+    at: u32 = 0
+    size: u32 = 0
+    /// The byte here, 0 at the end. Characters that are not ASCII only matter in strings.
+    next: u32 = 0
+    q: Query
+}
+
+priv fn Reader.look(mut r: Reader) {
+    if r.at >= r.text.len() {
+        r.next = 0
+        r.size = 0
+        return
+    }
+    r.next = r.text.byte(r.at.to_u64()).to_u32()
+    r.size = if r.next < 0x80 { 1 } else if r.next < 0xE0 { 2 } else if r.next < 0xF0 { 3 } else { 4 }
+}
+
+priv fn Reader.reset(mut r: Reader, at: u32) {
+    r.at = at
+    r.look()
+}
+
+priv fn Reader.advance(mut r: Reader) {
+    r.at += r.size
+    r.look()
+}
+
+priv fn Reader.is_end(r: Reader) -> bool { r.at >= r.text.len() }
+
+priv fn Reader.space(mut r: Reader) {
+    while true {
+        if r.next == 32 || (r.next >= 9 && r.next <= 13) {
+            r.advance()
+        } else if r.next == ';' {
+            r.advance()
+            while r.next != 0 && r.next != 10 { r.advance() }
+        } else {
+            break
+        }
+    }
+}
+
+priv fn is_name_char(c: u32) -> bool { (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '-' }
+
+priv fn Reader.at_name(r: Reader) -> bool { is_name_char(r.next) }
+
+priv fn Reader.name(mut r: Reader) -> str {
+    let start = r.at.to_u64()
+    r.advance()
+    while is_name_char(r.next) || r.next == '.' { r.advance() }
+    r.text[start..r.at.to_u64()].clone()
+}
+
+priv fn Reader.error(r: Reader, problem: QueryProblem) -> QueryError { QueryError { problem, at: r.at } }
+
+priv fn error_at(problem: QueryProblem, at: u32) -> QueryError { QueryError { problem, at } }
+
+/// Read a string in quotes.
+priv fn Reader.string(mut r: Reader) -> str fails { QueryError } {
+    let start = r.at
+    let out = ""
+    r.advance()
+    while true {
+        if r.is_end() || r.next == 10 { fail error_at(.Syntax, start) }
+        if r.next == '"' {
+            r.advance()
+            return out
+        }
+        if r.next == '\\' {
+            r.advance()
+            if r.is_end() { fail error_at(.Syntax, start) }
+            let c = r.next
+            if c == 'n' || c == 'r' || c == 't' || c == '0' {
+                out.push(if c == 'n' { "\n" } else if c == 'r' { "\r" } else if c == 't' { "\t" } else { "\0" })
+                r.advance()
+                continue
+            }
+        }
+        out.push(r.text[r.at.to_u64()..(r.at + r.size).to_u64()])
+        r.advance()
+    }
+    out
+}
+
+/// Read the rest of a predicate.
+priv fn Reader.predicate(mut r: Reader) fails { QueryError } {
+    if !r.at_name() { fail r.error(.Syntax) }
+    let start = r.at.to_u64()
+    let _ = r.name()
+    if r.next != '?' && r.next != '!' { fail r.error(.Syntax) }
+    r.advance()
+    r.q.predicates.push(.Text(r.text[start..r.at.to_u64()].clone()))
+    r.space()
+    while r.next != ')' {
+        if r.next == '@' {
+            r.advance()
+            if !r.at_name() { fail r.error(.Syntax) }
+            let at = r.at
+            let id = r.q.capture_named(r.name())
+            if id == NONE { fail error_at(.Capture, at) }
+            r.q.predicates.push(.Capture(id))
+        } else if r.next == '"' {
+            r.q.predicates.push(.Text(r.string()?))
+        } else if r.at_name() {
+            r.q.predicates.push(.Text(r.name()))
+        } else {
+            fail r.error(.Syntax)
+        }
+        r.space()
+    }
+    r.advance()
+    r.space()
+    r.q.predicates.push(.End)
+}
+
+priv fn Reader.push(mut r: Reader, sym: u32, depth: u32, is_immediate: bool) { r.q.steps.push(QueryStep { sym, depth, is_immediate }) }
+
+/// The number of steps.
+priv fn Reader.count(r: Reader) -> u32 { r.q.steps.len().to_u32() }
+
+priv fn add_all(mut to: Vec<Quantifier>, from: Vec<Quantifier>) {
+    for i in 0..from.len() {
+        if i == to.len() { to.push(from[i]) } else { to[i] = to[i].both(from[i]) }
+    }
+}
+
+priv fn join_all(mut to: Vec<Quantifier>, from: Vec<Quantifier>) {
+    while to.len() < from.len() { to.push(Quantifier {}) }
+    for i in 0..to.len() { to[i] = to[i].either(if i < from.len() { from[i] } else { Quantifier {} }) }
+}
+
+/// A named symbol, which must be there.
+priv fn Reader.named_symbol(mut r: Reader, l: Language) -> u32 fails { QueryError } {
+    let at = r.at
+    let sym = l.symbol_named(r.name(), true)
+    if sym == 0 { fail error_at(.NodeType, at) }
+    sym
+}
+
+priv fn Reader.quoted_symbol(mut r: Reader, l: Language) -> u32 fails { QueryError } {
+    let at = r.at
+    let sym = l.symbol_named(r.string()?, false)
+    if sym == 0 { fail error_at(.NodeType, at + 1) }
+    sym
+}
+
+/// Read a pattern. If there is none, because what is around it ends, the result is `false`.
+priv fn Reader.pattern(mut r: Reader, l: Language, depth: u32, is_immediate: bool, in_alternation: bool, mut quantifiers: Vec<Quantifier>) -> bool fails { QueryError } {
+    if r.is_end() || r.next == 0 { fail r.error(.Syntax) }
+    if r.next == ')' || r.next == ']' { return false }
+    let first = r.count()
+    if r.q.places.len() == 0 || r.q.places[r.q.places.len() - 1].0 != first { r.q.places.push((first, r.at)) }
+
+    if r.next == '[' {
+        r.advance()
+        r.space()
+        r.alternation(l, depth, is_immediate, mut quantifiers)?
+    } else if r.next == '(' {
+        r.advance()
+        r.space()
+        if r.next == '(' || r.next == '"' || r.next == '[' {
+            r.group(l, depth, is_immediate, in_alternation, mut quantifiers)?
+        } else if r.next == '.' || r.next == '#' {
+            r.advance()
+            r.predicate()?
+            return true
+        } else {
+            r.node(l, depth, is_immediate, in_alternation, mut quantifiers)?
+        }
+    } else if r.next == '_' {
+        r.advance()
+        r.space()
+        r.push(WILDCARD, depth, is_immediate)
+    } else if r.next == '"' {
+        let sym = r.quoted_symbol(l)?
+        r.push(sym, depth, is_immediate)
+    } else if r.at_name() {
+        // A field
+        let at = r.at
+        let name = r.name()
+        r.space()
+        if r.next != ':' { fail error_at(.Syntax, at) }
+        r.advance()
+        r.space()
+        let inner: Vec<Quantifier> = []
+        let is_there = r.pattern(l, depth, is_immediate, in_alternation, mut inner)?
+        if !is_there { fail r.error(.Syntax) }
+        let field = l.field_named(name)
+        if field == 0 { fail error_at(.Field, at) }
+        let i = first
+        while true {
+            r.q.steps[i].field = field
+            let other = r.q.steps[i].other
+            if other == NONE || other <= i || other >= r.count() { break }
+            i = other
+        }
+        add_all(mut quantifiers, inner)
+    } else {
+        fail r.error(.Syntax)
+    }
+    r.space()
+    r.suffixes(first, depth, in_alternation, mut quantifiers)?
+    true
+}
+
+priv fn Reader.alternation(mut r: Reader, l: Language, depth: u32, is_immediate: bool, mut quantifiers: Vec<Quantifier>) fails { QueryError } {
+    let branches: Vec<u32> = []
+    while true {
+        let start = r.count()
+        let inner: Vec<Quantifier> = []
+        let is_there = r.pattern(l, depth, is_immediate, true, mut inner)?
+        if !is_there {
+            if r.next != ']' || branches.len() == 0 { fail r.error(.Syntax) }
+            r.advance()
+            break
+        }
+        if branches.len() == 0 { quantifiers = move inner } else { join_all(mut quantifiers, inner) }
+        branches.push(start)
+        r.push(WILDCARD, depth, false)
+    }
+    r.q.steps.truncate(r.q.steps.len() - 1)
+    // Each branch is an alternative to the one before, and then goes to the end.
+    for i in 1..branches.len() {
+        r.q.steps[branches[i - 1]].other = branches[i]
+        r.q.steps[branches[i] - 1].other = r.count()
+        r.q.steps[branches[i] - 1].is_dead_end = true
+    }
+}
+
+/// Read siblings.
+priv fn Reader.group(mut r: Reader, l: Language, depth: u32, is_immediate: bool, in_alternation: bool, mut quantifiers: Vec<Quantifier>) fails { QueryError } {
+    let is_next_immediate = is_immediate
+    while true {
+        if r.next == '.' {
+            let at = r.at
+            is_next_immediate = true
+            r.advance()
+            r.space()
+            if r.next == ')' { fail error_at(.Syntax, at) }
+        }
+        let inner: Vec<Quantifier> = []
+        let is_there = r.pattern(l, depth, is_next_immediate, in_alternation, mut inner)?
+        if !is_there {
+            if r.next != ')' { fail r.error(.Syntax) }
+            r.advance()
+            return
+        }
+        add_all(mut quantifiers, inner)
+        is_next_immediate = false
+    }
+}
+
+/// Read a node, after the parenthesis.
+priv fn Reader.node(mut r: Reader, l: Language, depth: u32, is_immediate: bool, in_alternation: bool, mut quantifiers: Vec<Quantifier>) fails { QueryError } {
+    if !r.at_name() { fail r.error(.Syntax) }
+    let start = r.at
+    let first = r.count()
+    let name = r.name()
+    let sym = WILDCARD
+    let is_missing = name == "MISSING"
+    if is_missing {
+        r.space()
+        if r.at_name() { sym = r.named_symbol(l)? } else if r.next == '"' { sym = r.quoted_symbol(l)? } else if r.next != ')' { fail r.error(.Syntax) }
+    } else if name != "_" {
+        sym = l.symbol_named(name, true)
+        if sym == 0 { fail error_at(.NodeType, start) }
+    }
+
+    let step = QueryStep { sym, depth, is_immediate, is_missing, is_named: sym == WILDCARD }
+    if l.info(sym).supertype {
+        step.supertype = sym
+        step.sym = WILDCARD
+    }
+    if r.next == '/' {
+        if step.supertype == 0 { fail error_at(.Structure, start - 1) }
+        r.advance()
+        if r.at_name() { step.sym = r.named_symbol(l)? } else if r.next == '"' {
+            let at = r.at
+            step.sym = l.symbol_named(r.string()?, false)
+            if step.sym == 0 { fail error_at(.NodeType, at) }
+        } else { fail r.error(.Syntax) }
+        if !l.is_subtype(step.supertype, step.sym) { fail error_at(.Structure, start - 1) }
+    }
+    r.q.steps.push(step)
+    r.space()
+
+    let is_child_immediate = false
+    let last_child: u32 = 0
+    let negated: Vec<u32> = []
+    while true {
+        if r.next == '!' {
+            r.advance()
+            r.space()
+            if !r.at_name() { fail r.error(.Syntax) }
+            let at = r.at
+            let field = l.field_named(r.name())
+            r.space()
+            if field == 0 { fail error_at(.Field, at) }
+            if negated.len() < 8 { negated.push(field) }
+            continue
+        }
+        if r.next == '.' {
+            is_child_immediate = true
+            r.advance()
+            r.space()
+        }
+        let child = r.count()
+        let inner: Vec<Quantifier> = []
+        let is_there = r.pattern(l, depth + 1, is_child_immediate, in_alternation, mut inner)?
+        if !is_there {
+            if r.next != ')' { fail r.error(.Syntax) }
+            break
+        }
+        if child == r.count() { child -= 1 }
+        add_all(mut quantifiers, inner)
+        last_child = child
+        is_child_immediate = false
+    }
+    if is_child_immediate {
+        if last_child == 0 { fail r.error(.Syntax) }
+        let i = last_child
+        while true {
+            r.q.steps[i].is_last_child = true
+            i = r.q.steps[i].other
+            if i == NONE || i >= r.count() { break }
+        }
+    }
+    if negated.len() > 0 { r.q.steps[first].negated = r.q.add_negated(negated) }
+    r.advance()
+}
+
+fn Language.is_subtype(l: Language, supertype: u32, sym: u32) -> bool {
+    for (s, subtypes) in l.supertypes {
+        if s != supertype { continue }
+        for x in subtypes {
+            if x == sym { return true }
+        }
+    }
+    false
+}
+
+/// Where a list of fields is.
+priv fn Query.add_negated(mut q: Query, fields: Vec<u32>) -> u32 {
+    let start: u64 = 1
+    while start < q.negated.len() {
+        let end = start
+        while q.negated[end] != 0 { end += 1 }
+        if q.negated[start..end] == fields[0..fields.len()] { return start.to_u32() }
+        start = end + 1
+    }
+    q.negated.append_copy(fields)
+    q.negated.push(0)
+    start.to_u32()
+}
+
+/// Read what can follow any pattern: how often it is there, and captures.
+priv fn Reader.suffixes(mut r: Reader, first: u32, depth: u32, in_alternation: bool, mut quantifiers: Vec<Quantifier>) fails { QueryError } {
+    let times = ONCE
+    while true {
+        if r.next == '+' || r.next == '*' || r.next == '?' {
+            times = times.either(Quantifier { least: if r.next == '+' { 1 } else { 0 }, most: if r.next == '?' { 1 } else { 2 } })
+            r.advance()
+            r.space()
+        } else if r.next == '@' {
+            r.advance()
+            if !r.at_name() { fail r.error(.Syntax) }
+            let name = r.name()
+            r.space()
+            let id = r.q.capture_named(name)
+            if id == NONE {
+                id = r.q.captures.len().to_u32()
+                r.q.captures.push(move name)
+            }
+            while quantifiers.len() <= id { quantifiers.push(Quantifier {}) }
+            quantifiers[id] = quantifiers[id].both(ONCE)
+            let i = first
+            while i < r.count() {
+                let s = r.q.steps[i]
+                for k in 0..MAX_CAPTURES {
+                    if s.captures[k] == NONE {
+                        s.captures[k] = id
+                        break
+                    }
+                }
+                r.q.steps[i] = s
+                if s.other == NONE || s.other <= i { break }
+                i = s.other
+            }
+        } else {
+            break
+        }
+    }
+    if times.most == 2 { r.q.steps.push(QueryStep { sym: WILDCARD, depth, is_in_alternation: in_alternation, other: first, is_pass_through: true }) }
+    if times.least == 0 {
+        // The last alternative is to skip it.
+        let limit = if times.most == 2 { r.count() - 1 } else { r.count() }
+        let i = first
+        while r.q.steps[i].other != NONE && r.q.steps[i].other < limit { i = r.q.steps[i].other }
+        r.q.steps[i].other = r.count()
+        r.q.steps[i].other_is_skip = true
+    }
+    for i in 0..quantifiers.len() { quantifiers[i] = quantifiers[i].times(times) }
+}
+
+/// Compile a query.
+pub fn compile_query(l: Language, text: str) -> Query fails { QueryError } {
+    let r = Reader { text: text.clone(), q: Query {} }
+    r.look()
+    r.space()
+    while !r.is_end() {
+        let pattern = r.q.patterns.len()
+        let first = r.count()
+        r.q.patterns.push(Pattern { first_step: first, first_predicate: r.q.predicates.len().to_u32(), start: r.at })
+        let quantifiers: Vec<Quantifier> = []
+        let is_there = r.pattern(l, 0, false, false, mut quantifiers)?
+        if !is_there { fail r.error(.Syntax) }
+        r.push(WILDCARD, DONE, false)
+        r.q.patterns[pattern].end_step = r.count()
+        r.q.patterns[pattern].end_predicate = r.q.predicates.len().to_u32()
+        r.q.patterns[pattern].end = r.at
+        r.q.patterns[pattern].quantifiers = move quantifiers
+        r.q.add_entries(first, pattern.to_u32())
+        r.q.split_repetitions(first, r.count() - 1)
+    }
+    let q = move r.q
+    analyze(mut q, l)?
+    q
+}
+
+/// Find out where a pattern can start.
+priv fn Query.add_entries(mut q: Query, first: u32, pattern: u32) {
+    let start = first
+    let after_wildcard = NONE
+    while true {
+        let s = q.steps[start]
+        // A pattern whose root can be anything starts with the root's first child.
+        if s.sym == WILDCARD && s.depth == 0 && s.field == 0 {
+            let second = q.steps[start + 1]
+            if second.sym != WILDCARD && second.depth == 1 && !second.is_immediate {
+                after_wildcard = s.other
+                start += 1
+                s = second
+            }
+        }
+        let is_rooted = s.depth == 0
+        for i in start + 1..q.steps.len().to_u32() {
+            if q.steps[i].is_dead_end { break }
+            if q.steps[i].depth == s.depth {
+                is_rooted = false
+                break
+            }
+        }
+        q.add_entry(s.sym, Entry { step: start, pattern, is_rooted })
+        if s.sym == WILDCARD { q.wildcards += 1 }
+        if s.other != NONE {
+            start = s.other
+        } else if after_wildcard != NONE {
+            start = after_wildcard
+            after_wildcard = NONE
+        } else {
+            break
+        }
+    }
+}
+
+/// A repetition in an alternation must not go on with the other branches.
+priv fn Query.split_repetitions(mut q: Query, first: u32, end: u32) {
+    for i in first..end {
+        let s = q.steps[i]
+        if !s.is_pass_through || !s.is_in_alternation || s.other == NONE || s.other >= i { continue }
+        let target = q.steps[s.other]
+        if target.other == NONE || target.other <= s.other || target.other >= end { continue }
+        let copy_at = q.steps.len().to_u32()
+        target.other = NONE
+        q.steps.push(target)
+        q.steps.push(QueryStep { sym: WILDCARD, depth: target.depth, is_dead_end: true, other: s.other + 1 })
+        q.steps[i].other = copy_at
+    }
+}

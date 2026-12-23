@@ -1,0 +1,397 @@
+namespace ts.gen
+
+@derive(Copy, Eq)
+pub enum NfaKind {
+    /// Reads a character of `sets[set]` and goes to state `a`.
+    Advance
+    /// Goes to states `a` and `b`.
+    Split
+    /// Completes token `a`.
+    Accept
+}
+
+@derive(Copy)
+pub struct NfaState {
+    pub kind: NfaKind
+    pub set: u32 = 0
+    pub a: u32 = 0
+    pub b: u32 = 0
+    pub prec: i32 = 0
+    /// The character is before the token, not part of it.
+    pub is_sep: bool = false
+}
+
+pub struct Nfa {
+    pub states: Vec<NfaState>
+    pub sets: Vec<CharSet>
+}
+
+pub struct Transition {
+    pub chars: CharSet
+    pub is_sep: bool
+    pub prec: i32
+    /// In order.
+    pub states: Vec<u32>
+}
+
+pub fn Nfa.new() -> Nfa { Nfa { states: [], sets: [] } }
+
+pub fn Nfa.last(n: Nfa) -> u32 { (n.states.len() - 1).to_u32() }
+
+/// Insert into a sorted list, unless it is there already.
+pub fn insert_sorted(mut v: Vec<u32>, x: u32) {
+    let lo: u64 = 0
+    let hi = v.len()
+    while lo < hi {
+        let mid = (lo + hi) / 2
+        if v[mid] < x { lo = mid + 1 } else { hi = mid }
+    }
+    if lo < v.len() && v[lo] == x { return }
+    v.push(x)
+    let i = v.len() - 1
+    while i > lo {
+        v[i] = v[i - 1]
+        i -= 1
+    }
+    v[lo] = x
+}
+
+/// The states reachable from `from` without reading, except splits. Sorted.
+pub fn Nfa.closure(n: Nfa, from: Vec<u32>) -> Vec<u32> {
+    let work = from.clone()
+    let out: Vec<u32> = []
+    let i: u64 = 0
+    while i < work.len() {
+        let id = work[i]
+        let s = n.states[id]
+        if s.kind == .Split {
+            if !has(work, s.a) { work.push(s.a) }
+            if !has(work, s.b) { work.push(s.b) }
+        } else {
+            insert_sorted(mut out, id)
+        }
+        i += 1
+    }
+    out
+}
+
+/// What can be read in a set of states, split up so that no two transitions share a character.
+pub fn Nfa.transitions(n: Nfa, ids: Vec<u32>) -> Vec<Transition> {
+    let out: Vec<Transition> = []
+    for id in ids {
+        let s = n.states[id]
+        if s.kind != .Advance { continue }
+        let chars = n.sets[s.set].clone()
+        let i: u64 = 0
+        while i < out.len() && !chars.is_empty() {
+            if out[i].chars.intersects(chars) {
+                let both = out[i].chars.intersect(chars)
+                let rest = out[i].chars.difference(chars)
+                chars = chars.difference(both)
+                let states = out[i].states.clone()
+                insert_sorted(mut states, s.a)
+                let t = Transition {
+                    chars: both
+                    is_sep: out[i].is_sep && s.is_sep
+                    prec: if out[i].prec > s.prec { out[i].prec } else { s.prec }
+                    states
+                }
+                if rest.is_empty() {
+                    out[i] = move t
+                } else {
+                    out[i].chars = move rest
+                    out.push(move t)
+                }
+            }
+            i += 1
+        }
+        if !chars.is_empty() { out.push(Transition { chars, is_sep: s.is_sep, prec: s.prec, states: [s.a] }) }
+    }
+    let i: u64 = 0
+    while i < out.len() {
+        let merged = false
+        for j in 0..i {
+            if out[j].is_sep == out[i].is_sep && out[j].prec == out[i].prec && out[j].states == out[i].states {
+                let all = out[j].chars.union(out[i].chars)
+                out[j].chars = move all
+                let _ = out.swap_remove(i) catch { std.NotFound { .. } => { break } }
+                merged = true
+                break
+            }
+        }
+        if !merged { i += 1 }
+    }
+    out.sort_by { a, b => a.chars.order(b.chars) }
+    out
+}
+
+/// Whether any of the states reads a character before a token.
+pub fn Nfa.any_separator(n: Nfa, ids: Vec<u32>) -> bool {
+    for id in ids {
+        if n.states[id].kind == .Advance && n.states[id].is_sep { return true }
+    }
+    false
+}
+
+/// The token that owns a state: the first one whose entry state is not below it.
+pub fn Grammar.token_of_state(g: Grammar, id: u32) -> u32 {
+    let lo: u64 = 0
+    let hi = g.tokens.len()
+    while lo < hi {
+        let mid = (lo + hi) / 2
+        if g.tokens[mid].start_state < id { lo = mid + 1 } else { hi = mid }
+    }
+    lo.to_u32()
+}
+
+// ---- Building it from the token rules -------------------------------------------
+
+struct NfaBuilder {
+    nfa: Nfa
+    is_sep: bool = false
+    prec: i32 = 0
+    fold: CaseFold
+}
+
+priv fn advance(mut b: NfaBuilder, move chars: CharSet, to: u32) {
+    b.nfa.sets.push(move chars)
+    let set = (b.nfa.sets.len() - 1).to_u32()
+    b.nfa.states.push(NfaState { kind: .Advance, set, a: to, prec: b.prec, is_sep: b.is_sep })
+}
+
+priv fn split(mut b: NfaBuilder, to: u32) {
+    let last = b.nfa.last()
+    b.nfa.states.push(NfaState { kind: .Split, a: to, b: last })
+}
+
+/// Add a way from a new state to each of the alternatives' entry states.
+priv fn join(mut b: NfaBuilder, mut ids: Vec<u32>) {
+    ids.sort()
+    ids.dedup()
+    let last = b.nfa.last()
+    for id in ids {
+        if id != last { split(mut b, id) }
+    }
+}
+
+/// Build the NFA of all tokens. It is made back to front, so states only lead to lower ones,
+/// apart from loops.
+pub fn expand_tokens(mut g: Grammar) fails { GenError } {
+    let b = NfaBuilder { nfa: Nfa.new(), fold: CaseFold.new() }
+    let separator = build_separator(mut g)
+    for i in 0..g.tokens.len() {
+        let t = g.tokens[i]
+        let name = g.text(t.name)
+        if g.rules.matches_empty(t.root) {
+            reject("The rule `$name` matches the empty string.\nTree-sitter does not support syntactic rules that match the empty string\nunless they are used only as the grammar's start rule.\n")?
+        }
+        let rule = g.rules.nodes[t.root]
+        let params = if rule.kind == .Metadata { g.rules.params[rule.b] } else { Params {} }
+        b.is_sep = false
+        b.nfa.states.push(NfaState { kind: .Accept, a: i.to_u32(), prec: if params.prec.tag == PREC_INT { params.prec.val } else { 0 } })
+        let last = b.nfa.last()
+        let _ = expand_rule(mut b, g, t.root, last) catch {
+            GenError { message } => { fail GenError { message: "Error processing rule $name: $message\n" } }
+        }
+        if !params.is_main {
+            b.is_sep = true
+            last = b.nfa.last()
+            let _ = expand_rule(mut b, g, separator, last)?
+        }
+        g.tokens[i].start_state = b.nfa.last()
+        g.tokens[i].implicit_prec = implicit_prec(g, t.root)
+    }
+    g.nfa = std.mem.replace(mut b.nfa, Nfa.new())
+}
+
+/// Literals win over patterns, and immediate tokens over others.
+priv fn implicit_prec(g: Grammar, root: u32) -> i32 {
+    let rule = g.rules.nodes[root]
+    let boost: i32 = 0
+    while rule.kind == .Metadata {
+        if g.rules.params[rule.b].is_main { boost += 1 }
+        rule = g.rules.nodes[rule.a]
+    }
+    if rule.kind == .String { boost + 2 } else { boost }
+}
+
+priv fn build_separator(mut g: Grammar) -> u32 {
+    let blank = g.rules.add(.Blank, 0, 0)
+    if g.separators.len() == 0 { return blank }
+    let ids = g.separators.clone()
+    ids.push(blank)
+    let choice = g.rules.choice(ids)
+    g.rules.add(.Repeat, choice, 0)
+}
+
+/// Add states that match the rule and then go to `to`. Tells whether any were needed.
+priv fn expand_rule(mut b: NfaBuilder, g: Grammar, id: u32, to: u32) -> bool fails { GenError } {
+    let rule = g.rules.nodes[id]
+    let next = to
+    match rule.kind {
+        .Blank => false
+        .Pattern => {
+            let icase = g.text(rule.b).len() > 0
+            let root: u32 = 0
+            let re = regex_parse(ascii_shorthands(g.text(rule.a)), icase, b.fold, mut root)?
+            expand_regex(mut b, re, root, to)?
+        }
+        .String => {
+            let chars: Vec<u32> = []
+            for c in g.text(rule.a).chars() {
+                let code: u32 = c
+                chars.push(code)
+            }
+            let i = chars.len()
+            while i > 0 {
+                i -= 1
+                advance(mut b, CharSet.of(chars[i]), next)
+                next = b.nfa.last()
+            }
+            chars.len() > 0
+        }
+        .Choice => {
+            let ids: Vec<u32> = []
+            let expanded = false
+            for i in 0..rule.b {
+                if expand_rule(mut b, g, g.rules.children[rule.a + i], to)? {
+                    expanded = true
+                    ids.push(b.nfa.last())
+                } else {
+                    ids.push(to)
+                }
+            }
+            join(mut b, mut ids)
+            expanded
+        }
+        .Seq => {
+            let expanded = false
+            let i = rule.b
+            while i > 0 {
+                i -= 1
+                if expand_rule(mut b, g, g.rules.children[rule.a + i], next)? { expanded = true }
+                next = b.nfa.last()
+            }
+            expanded
+        }
+        .Repeat => {
+            // Reserve the state that either repeats or goes on.
+            b.nfa.states.push(NfaState { kind: .Accept })
+            let at = b.nfa.last()
+            let expanded = expand_rule(mut b, g, rule.a, at)?
+            finish_loop(mut b, at, to, expanded)
+        }
+        .Metadata => {
+            let outer = b.prec
+            let p = g.rules.params[rule.b].prec
+            if p.tag == PREC_INT { b.prec = p.val }
+            let expanded = expand_rule(mut b, g, rule.a, to)?
+            b.prec = outer
+            expanded
+        }
+        .Eof => { fail GenError { message: "`eof()` cannot be used inside a token. A lexical rule cannot check for end of input, so use `eof()` only at the end of a syntactic rule." } }
+        .Reserved => {
+            let set = g.text(rule.b)
+            fail GenError { message: "unexpected reserved-word context $set" }
+        }
+        _ => {
+            let name = if rule.kind == .Sym { g.sym_name(rule.a) } else { g.text(rule.a) }
+            fail GenError { message: "unexpected symbol $name" }
+        }
+    }
+}
+
+priv fn finish_loop(mut b: NfaBuilder, at: u32, to: u32, expanded: bool) -> bool {
+    if expanded {
+        b.nfa.states[at] = NfaState { kind: .Split, a: b.nfa.last(), b: to }
+    } else {
+        b.nfa.states.truncate(b.nfa.states.len() - 1)
+    }
+    expanded
+}
+
+priv fn expand_regex(mut b: NfaBuilder, r: Regex, id: u32, to: u32) -> bool fails { GenError } {
+    let h = r.nodes[id]
+    let next = to
+    match h.kind {
+        .Empty => false
+        .Look => { fail GenError { message: "Regex error: Assertions are not supported" } }
+        .Capture => expand_regex(mut b, r, h.a, to)?
+        .Literal => {
+            let i = h.b
+            while i > 0 {
+                i -= 1
+                advance(mut b, CharSet.of(r.kids[h.a + i]), next)
+                next = b.nfa.last()
+            }
+            true
+        }
+        .Class => {
+            advance(mut b, r.sets[h.a].clone(), to)
+            true
+        }
+        .Concat => {
+            let expanded = false
+            let i = h.b
+            while i > 0 {
+                i -= 1
+                if expand_regex(mut b, r, r.kids[h.a + i], next)? {
+                    expanded = true
+                    next = b.nfa.last()
+                }
+            }
+            expanded
+        }
+        .Alternation => {
+            let ids: Vec<u32> = []
+            for i in 0..h.b {
+                if expand_regex(mut b, r, r.kids[h.a + i], to)? {
+                    ids.push(b.nfa.last())
+                } else {
+                    ids.push(to)
+                }
+            }
+            join(mut b, mut ids)
+            true
+        }
+        .Repeat => {
+            let expanded = false
+            if h.c == NO_MAX {
+                expanded = one_or_more(mut b, r, h.a, to)?
+                if h.b == 1 || !expanded { return expanded }
+                split(mut b, to)
+                if h.b == 0 { return true }
+                return expand_count(mut b, r, h.a, h.b, to)?
+            }
+            if h.b == h.c { return expand_count(mut b, r, h.a, h.b, to)? }
+            expanded = expand_count(mut b, r, h.a, h.b, to)?
+            for _ in h.b..h.c {
+                if expanded { next = b.nfa.last() }
+                if expand_regex(mut b, r, h.a, next)? {
+                    split(mut b, next)
+                    expanded = true
+                }
+            }
+            expanded
+        }
+    }
+}
+
+priv fn one_or_more(mut b: NfaBuilder, r: Regex, id: u32, to: u32) -> bool fails { GenError } {
+    b.nfa.states.push(NfaState { kind: .Accept })
+    let at = b.nfa.last()
+    let expanded = expand_regex(mut b, r, id, at)?
+    finish_loop(mut b, at, to, expanded)
+}
+
+priv fn expand_count(mut b: NfaBuilder, r: Regex, id: u32, count: u32, to: u32) -> bool fails { GenError } {
+    let next = to
+    let expanded = false
+    for _ in 0..count {
+        if expand_regex(mut b, r, id, next)? {
+            expanded = true
+            next = b.nfa.last()
+        }
+    }
+    expanded
+}

@@ -1,0 +1,237 @@
+namespace ts.json
+
+/// An arena JSON document. Object members keep the order they were written in, which the
+/// grammar format relies on.
+pub struct Doc {
+    pub nodes: Vec<Node>
+    pub strings: Vec<str>
+}
+
+@derive(Copy, Eq)
+pub enum Kind {
+    Null
+    Bool
+    Int
+    Float
+    Str
+    Array
+    Object
+}
+
+pub const NONE: u32 = 0xFFFF_FFFF
+
+@derive(Copy)
+pub struct Node {
+    pub kind: Kind
+    /// Index into `strings` of the member name, or `NONE`.
+    pub key: u32 = NONE
+    /// Integer value, 0/1 for booleans, string index for strings.
+    pub num: i64 = 0
+    pub first: u32 = NONE
+    pub next: u32 = NONE
+    pub count: u32 = 0
+}
+
+pub struct Bad {
+    pub at: u64
+    pub message: str
+}
+
+struct Reader {
+    at: u64 = 0
+    depth: u64 = 0
+    doc: Doc
+}
+
+const MAX_DEPTH: u64 = 2000
+
+pub fn parse(text: str) -> Doc fails { Bad } { parse_bytes(text)? }
+
+pub fn parse_bytes(bytes: [u8]) -> Doc fails { Bad } {
+    let r = Reader { doc: Doc { nodes: [], strings: [] } }
+    let _ = value(mut r, bytes, NONE)?
+    space(mut r, bytes)
+    if r.at != bytes.len() { fail Bad { at: r.at, message: "trailing characters" } }
+    r.doc
+}
+
+priv fn space(mut r: Reader, b: [u8]) {
+    while r.at < b.len() && (b[r.at] == ' ' || b[r.at] == '\n' || b[r.at] == '\r' || b[r.at] == '\t') { r.at += 1 }
+}
+
+priv fn peek(r: Reader, b: [u8]) -> u8 {
+    if r.at < b.len() { b[r.at] } else { 0 }
+}
+
+priv fn expect_word(mut r: Reader, b: [u8], word: str) fails { Bad } {
+    for i in 0..word.len() {
+        if peek(r, b) != word.byte(i) { fail Bad { at: r.at, message: "expected value" } }
+        r.at += 1
+    }
+}
+
+priv fn value(mut r: Reader, b: [u8], key: u32) -> u32 fails { Bad } {
+    space(mut r, b)
+    let id = r.doc.nodes.len().to_u32()
+    let c = peek(r, b)
+    if c == '"' {
+        let s = string(mut r, b)?
+        r.doc.nodes.push(Node { kind: .Str, key, num: s.to_i64() })
+    } else if c == '{' || c == '[' {
+        r.depth += 1
+        if r.depth > MAX_DEPTH { fail Bad { at: r.at, message: "nesting is too deep" } }
+        let object = c == '{'
+        let close: u8 = if object { '}' } else { ']' }
+        r.doc.nodes.push(Node { kind: if object { Kind.Object } else { Kind.Array }, key })
+        r.at += 1
+        space(mut r, b)
+        let last: u32 = NONE
+        if peek(r, b) == close {
+            r.at += 1
+        } else {
+            while true {
+                let name: u32 = NONE
+                if object {
+                    space(mut r, b)
+                    if peek(r, b) != '"' { fail Bad { at: r.at, message: "expected a member name" } }
+                    name = string(mut r, b)?
+                    space(mut r, b)
+                    if peek(r, b) != ':' { fail Bad { at: r.at, message: "expected `:`" } }
+                    r.at += 1
+                }
+                let child = value(mut r, b, name)?
+                if last == NONE { r.doc.nodes[id].first = child } else { r.doc.nodes[last].next = child }
+                last = child
+                r.doc.nodes[id].count += 1
+                space(mut r, b)
+                let d = peek(r, b)
+                r.at += 1
+                if d == close { break }
+                if d != ',' { fail Bad { at: r.at - 1, message: "expected `,` or a closing bracket" } }
+            }
+        }
+        r.depth -= 1
+    } else if c == 't' {
+        expect_word(mut r, b, "true")?
+        r.doc.nodes.push(Node { kind: .Bool, key, num: 1 })
+    } else if c == 'f' {
+        expect_word(mut r, b, "false")?
+        r.doc.nodes.push(Node { kind: .Bool, key })
+    } else if c == 'n' {
+        expect_word(mut r, b, "null")?
+        r.doc.nodes.push(Node { kind: .Null, key })
+    } else {
+        number(mut r, b, key)?
+    }
+    id
+}
+
+priv fn number(mut r: Reader, b: [u8], key: u32) fails { Bad } {
+    let start = r.at
+    let negative = peek(r, b) == '-'
+    if negative { r.at += 1 }
+    let n: i64 = 0
+    let digits: u64 = 0
+    while peek(r, b) >= '0' && peek(r, b) <= '9' {
+        if digits > 17 { fail Bad { at: start, message: "number is out of range" } }
+        n = n * 10 + (peek(r, b) - '0').to_i64()
+        digits += 1
+        r.at += 1
+    }
+    if digits == 0 { fail Bad { at: start, message: "expected value" } }
+    let c = peek(r, b)
+    if c == '.' || c == 'e' || c == 'E' {
+        while r.at < b.len() {
+            let d = b[r.at]
+            if !((d >= '0' && d <= '9') || d == '.' || d == 'e' || d == 'E' || d == '+' || d == '-') { break }
+            r.at += 1
+        }
+        r.doc.nodes.push(Node { kind: .Float, key })
+        return
+    }
+    r.doc.nodes.push(Node { kind: .Int, key, num: if negative { 0 - n } else { n } })
+}
+
+priv fn hex4(mut r: Reader, b: [u8]) -> u32 fails { Bad } {
+    let n: u32 = 0
+    for _ in 0..4u64 {
+        let c = peek(r, b)
+        let d: u8 = if c >= '0' && c <= '9' { c - '0' } else if c >= 'a' && c <= 'f' { c - 'a' + 10 } else if c >= 'A' && c <= 'F' { c - 'A' + 10 } else { fail Bad { at: r.at, message: "invalid escape" } }
+        n = n * 16 + d.to_u32()
+        r.at += 1
+    }
+    n
+}
+
+priv fn string(mut r: Reader, b: [u8]) -> u32 fails { Bad } {
+    r.at += 1
+    let out: Vec<u8> = []
+    while true {
+        if r.at >= b.len() { fail Bad { at: r.at, message: "unterminated string" } }
+        let c = b[r.at]
+        r.at += 1
+        if c == '"' { break }
+        if c != '\\' {
+            out.push(c)
+            continue
+        }
+        let e = peek(r, b)
+        r.at += 1
+        if e == 'n' {
+            out.push('\n')
+        } else if e == 't' {
+            out.push('\t')
+        } else if e == 'r' {
+            out.push('\r')
+        } else if e == 'b' {
+            out.push(8)
+        } else if e == 'f' {
+            out.push(12)
+        } else if e == 'u' {
+            let code = hex4(mut r, b)?
+            if code >= 0xD800 && code < 0xDC00 {
+                if peek(r, b) != '\\' { fail Bad { at: r.at, message: "lone surrogate" } }
+                r.at += 1
+                if peek(r, b) != 'u' { fail Bad { at: r.at, message: "lone surrogate" } }
+                r.at += 1
+                let low = hex4(mut r, b)?
+                if low < 0xDC00 || low > 0xDFFF { fail Bad { at: r.at, message: "lone surrogate" } }
+                code = 0x10000 + ((code - 0xD800) << 10u32) + (low - 0xDC00)
+            }
+            let _ = out.push_scalar(code)
+        } else if e == '"' || e == '\\' || e == '/' {
+            out.push(e)
+        } else {
+            fail Bad { at: r.at, message: "invalid escape" }
+        }
+    }
+    let at = r.at
+    let s = out.to_str() catch { std.Malformed { .. } => { fail Bad { at, message: "invalid UTF-8" } } }
+    r.doc.strings.push(move s)
+    (r.doc.strings.len() - 1).to_u32()
+}
+
+/// The member `name` of object `id`, or `NONE`.
+pub fn Doc.member(d: Doc, id: u32, name: str) -> u32 {
+    if d.nodes[id].kind != .Object { return NONE }
+    let c = d.nodes[id].first
+    while c != NONE {
+        if d.strings[d.nodes[c].key] == name { return c }
+        c = d.nodes[c].next
+    }
+    NONE
+}
+
+pub fn Doc.text(d: Doc, id: u32) -> view str { d.strings[d.nodes[id].num.to_u64()] }
+
+pub fn Doc.is_str(d: Doc, id: u32) -> bool { id != NONE && d.nodes[id].kind == .Str }
+
+test "json keeps member order and decodes escapes" {
+    let d = parse(r#"{"b": [1, -2, true], "a": "x\n\u00e9\ud83d\ude00"}"#)?
+    assert d.nodes[0].count == 2
+    let b = d.nodes[0].first
+    assert d.strings[d.nodes[b].key] == "b"
+    assert d.nodes[d.nodes[d.nodes[b].first].next].num == -2
+    assert d.text(d.member(0, "a")) == "x\né😀"
+    assert d.member(0, "zz") == NONE
+}

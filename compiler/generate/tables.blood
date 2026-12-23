@@ -1,0 +1,307 @@
+namespace ts.gen
+
+// ---- Lookahead sets -----------------------------------------------------------------
+
+/// Interned sets of tokens. All have the same number of words, in which a token's bit is its
+/// column: terminals first, then externals, then the end of input and the end of an extra.
+/// Set 0 is empty.
+pub struct SetPool {
+    pub terminals: u32
+    pub externals: u32
+    pub width: u64
+    pub words: Vec<u64>
+    index: HashIndex
+    unions: Memo
+}
+
+pub fn SetPool.new(terminals: u64, externals: u64) -> SetPool {
+    let p = SetPool {
+        terminals: terminals.to_u32()
+        externals: externals.to_u32()
+        width: (terminals + externals + 2 + 63) / 64
+        words: []
+        index: HashIndex.new()
+        unions: Memo.new()
+    }
+    let _ = p.intern(p.blank())
+    p
+}
+
+/// How many columns there are.
+pub fn SetPool.columns(p: SetPool) -> u32 { p.terminals + p.externals + 2 }
+
+pub fn SetPool.column(p: SetPool, sym: u32) -> u32 {
+    let kind = sym_kind(sym)
+    if kind == KIND_TERMINAL { return sym_index(sym) }
+    if kind == KIND_EXTERNAL { return p.terminals + sym }
+    if kind == KIND_END { p.terminals + p.externals } else { p.terminals + p.externals + 1 }
+}
+
+pub fn SetPool.symbol(p: SetPool, column: u32) -> u32 {
+    if column < p.terminals { return SYM_TERMINAL | column }
+    let i = column - p.terminals
+    if i < p.externals { return i }
+    if i == p.externals { SYM_END } else { SYM_END_EXTRA }
+}
+
+/// An empty set's words, to be filled and interned.
+pub fn SetPool.blank(p: SetPool) -> Vec<u64> { Vec.filled(p.width, 0) }
+
+pub fn SetPool.row(p: SetPool, id: u32) -> Vec<u64> {
+    let out = Vec.with_capacity(p.width)
+    let at = id.to_u64() * p.width
+    for i in 0..p.width { out.push(p.words[at + i]) }
+    out
+}
+
+pub fn SetPool.intern(mut p: SetPool, row: Vec<u64>) -> u32 {
+    let h: u64 = 3
+    for w in row { h = mix(h, w) }
+    let slot = p.index.first(h)
+    while p.index.at(slot) != NONE32 {
+        let id = p.index.at(slot)
+        if p.index.hashes[id] == h {
+            let at = id.to_u64() * p.width
+            let same = true
+            for i in 0..p.width {
+                if p.words[at + i] != row[i] { same = false }
+            }
+            if same { return id }
+        }
+        slot = p.index.next(slot)
+    }
+    p.words.append_copy(row)
+    p.index.add(slot, h)
+}
+
+pub fn SetPool.has(p: SetPool, id: u32, column: u32) -> bool {
+    (p.words[id.to_u64() * p.width + (column >> 6u32).to_u64()] >> (column & 63)) & 1 == 1
+}
+
+pub fn SetPool.has_symbol(p: SetPool, id: u32, sym: u32) -> bool { p.has(id, p.column(sym)) }
+
+pub fn SetPool.union(mut p: SetPool, x: u32, y: u32) -> u32 {
+    if x == y || y == 0 { return x }
+    if x == 0 { return y }
+    let key = if x < y { (x.to_u64() << 32u32) | y.to_u64() } else { (y.to_u64() << 32u32) | x.to_u64() }
+    let known = p.unions.get(key)
+    if known != NONE32 { return known }
+    let row = p.row(x)
+    let at = y.to_u64() * p.width
+    for i in 0..p.width { row[i] |= p.words[at + i] }
+    let made = p.intern(row)
+    p.unions.put(key, made)
+    made
+}
+
+pub fn SetPool.with(mut p: SetPool, id: u32, sym: u32) -> u32 {
+    let row = p.row(id)
+    set_bit(mut row, p.column(sym))
+    p.intern(row)
+}
+
+pub fn SetPool.of(mut p: SetPool, symbols: Vec<u32>) -> u32 {
+    let row = p.blank()
+    for s in symbols { set_bit(mut row, p.column(s)) }
+    p.intern(row)
+}
+
+/// The members' columns, in order.
+pub fn SetPool.members(p: SetPool, id: u32) -> Vec<u32> {
+    let out: Vec<u32> = []
+    push_bits(p.row(id), 0, mut out)
+    out
+}
+
+/// Set a bit of a row that is long enough.
+pub fn set_bit(mut row: Vec<u64>, i: u32) { row[i >> 6u32] |= 1u64 << (i & 63) }
+
+pub fn test_bit(row: Vec<u64>, i: u32) -> bool { (row[i >> 6u32] >> (i & 63)) & 1 == 1 }
+
+// ---- Actions ----------------------------------------------------------------------------
+
+@derive(Copy, Eq, Hash)
+pub enum ActionKind {
+    Accept
+    Shift
+    ShiftExtra
+    Recover
+    Reduce
+}
+
+@derive(Copy, Eq)
+pub struct Action {
+    pub kind: ActionKind
+    pub is_repetition: bool = false
+    /// The state to go to, or the symbol to make.
+    pub to: u32 = 0
+    pub count: u32 = 0
+    pub dynamic: i32 = 0
+    /// Index into the production infos.
+    pub info: u32 = 0
+}
+
+/// Set on an action list's id where a node with the lookahead may be reused.
+pub const REUSABLE: u32 = 0x8000_0000
+
+/// Interned lists of actions. List 0 is empty.
+pub struct ActionPool {
+    pub actions: Vec<Action>
+    pub lists: Vec<Vec<u32>>
+    action_index: HashIndex
+    list_index: HashIndex
+    pushed: Memo
+}
+
+pub fn ActionPool.new() -> ActionPool {
+    let p = ActionPool { actions: [], lists: [], action_index: HashIndex.new(), list_index: HashIndex.new(), pushed: Memo.new() }
+    let _ = p.intern([])
+    p
+}
+
+pub fn ActionPool.action(mut p: ActionPool, a: Action) -> u32 {
+    let kind: u64 = match a.kind {
+        .Accept => 0
+        .Shift => 1
+        .ShiftExtra => 2
+        .Recover => 3
+        .Reduce => 4
+    }
+    let h = mix(mix(kind, (a.to.to_u64() << 32u32) | a.info.to_u64()), (a.count.to_u64() << 33u32) ^ (a.dynamic.to_i64() + 0x8000_0000).to_u64())
+    let slot = p.action_index.first(h)
+    while p.action_index.at(slot) != NONE32 {
+        let id = p.action_index.at(slot)
+        if p.actions[id] == a { return id }
+        slot = p.action_index.next(slot)
+    }
+    p.actions.push(a)
+    p.action_index.add(slot, h)
+}
+
+pub fn ActionPool.intern(mut p: ActionPool, list: Vec<u32>) -> u32 {
+    let h: u64 = 11
+    for a in list { h = mix(h, a.to_u64()) }
+    let slot = p.list_index.first(h)
+    while p.list_index.at(slot) != NONE32 {
+        let id = p.list_index.at(slot)
+        if p.lists[id] == list { return id }
+        slot = p.list_index.next(slot)
+    }
+    p.lists.push(list.clone())
+    p.list_index.add(slot, h)
+}
+
+/// The list with an action added at the end.
+pub fn ActionPool.push(mut p: ActionPool, list: u32, action: u32) -> u32 {
+    let key = (list.to_u64() << 32u32) | action.to_u64()
+    let known = p.pushed.get(key)
+    if known != NONE32 { return known }
+    let items = p.lists[list].clone()
+    items.push(action)
+    let made = p.intern(items)
+    p.pushed.put(key, made)
+    made
+}
+
+/// The list of one action.
+pub fn ActionPool.single(mut p: ActionPool, a: Action) -> u32 {
+    let id = p.action(a)
+    p.push(0, id)
+}
+
+// ---- The parse table -----------------------------------------------------------------------
+
+@derive(Copy)
+pub struct Entry {
+    pub sym: u32
+    /// Action list, with `REUSABLE`.
+    pub list: u32
+}
+
+/// In place of a state: stay in this one, since the node is an extra.
+pub const GOTO_EXTRA: u32 = 0xFFFF_FFFF
+
+@derive(Copy)
+pub struct Goto {
+    pub sym: u32
+    pub state: u32
+}
+
+pub struct ParseState {
+    pub entries: Vec<Entry> = []
+    pub gotos: Vec<Goto> = []
+    /// A lookahead set.
+    pub reserved: u32 = 0
+    pub lex_state: u32 = 0
+    pub external_lex_state: u32 = 0
+    pub core: u32 = 0
+    /// Has a reduction that is only valid at the end of input, though others would do it too.
+    pub eof_gated: bool = false
+}
+
+@derive(Copy, Eq)
+pub struct FieldAt {
+    pub field: u32
+    pub index: u32
+    pub inherited: bool
+}
+
+@derive(Eq)
+pub struct ProductionInfo {
+    /// The alias of each child, without the trailing zeros.
+    pub aliases: Vec<u32> = []
+    /// Ordered by field.
+    pub fields: Vec<FieldAt> = []
+}
+
+pub struct ParseTable {
+    pub states: Vec<ParseState> = []
+    pub actions: ActionPool
+    pub sets: SetPool
+    pub symbols: Vec<u32> = []
+    pub infos: Vec<ProductionInfo> = []
+    pub max_alias_len: u32 = 1
+    /// Lookahead sets of externals.
+    pub external_states: Vec<u32> = []
+}
+
+pub fn ParseState.find(s: ParseState, sym: u32) -> u32 {
+    for e in s.entries {
+        if e.sym == sym { return e.list }
+    }
+    NONE32
+}
+
+/// Where the state goes with a non-terminal, or `NONE32`. `GOTO_EXTRA` looks the same.
+pub fn ParseState.goto(s: ParseState, sym: u32) -> u32 {
+    for x in s.gotos {
+        if x.sym == sym { return x.state }
+    }
+    NONE32
+}
+
+/// Whether a non-terminal extra ends here.
+pub fn ParseState.ends_extra(s: ParseState) -> bool { s.find(SYM_END_EXTRA) != NONE32 }
+
+/// Change the target of every shift.
+pub fn ParseTable.move_shifts(mut t: ParseTable, new_ids: Vec<u32>) {
+    let pool = std.mem.replace(mut t.actions, ActionPool.new())
+    let new_lists: Vec<u32> = Vec.filled(pool.lists.len(), NONE32)
+    for i in 0..t.states.len() {
+        for j in 0..t.states[i].entries.len() {
+            let list = t.states[i].entries[j].list
+            let old = list & ~REUSABLE
+            if new_lists[old] == NONE32 {
+                let made: u32 = 0
+                for id in pool.lists[old] {
+                    let a = pool.actions[id]
+                    if a.kind == .Shift { a.to = new_ids[a.to] }
+                    let moved = t.actions.action(a)
+                    made = t.actions.push(made, moved)
+                }
+                new_lists[old] = made
+            }
+            t.states[i].entries[j].list = new_lists[old] | (list & REUSABLE)
+        }
+    }
+}

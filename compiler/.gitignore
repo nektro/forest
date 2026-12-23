@@ -1,0 +1,4 @@
+.blood/
+*.o
+/out/
+/tree-sitter

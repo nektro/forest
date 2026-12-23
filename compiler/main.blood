@@ -1,0 +1,218 @@
+namespace ts
+
+priv fn say(text: str) needs { std.sys.Stdio } {
+    std.sys.Stdio.write_out("$text\n") catch { std.sys.IoError { .. } => {} }
+}
+
+priv fn complain(text: str) needs { std.sys.Stdio } { std.sys.Stdio.eprintln(text) }
+
+fn main() -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env } {
+    let args = std.os.args()
+    if args.len() < 3 { return usage() }
+    try {
+        if args[0] == "generate" {
+            generate(args[1], args[2])?
+            return 0
+        }
+        if args[0] == "parse" { return parse(args)? }
+        if args[0] == "query" { return query(args)? }
+        if args[0] == "probe" {
+            ts.probe.run(args)?
+            return 0
+        }
+        if args[0] == "test" { return test_corpus(args)? }
+        usage()
+    } catch {
+        ts.gen.GenError { message } => {
+            complain("error: $message")
+            1
+        }
+        std.sys.IoError { path, .. } => {
+            complain("error: cannot access $path")
+            1
+        }
+        std.Malformed { .. } => {
+            complain("error: a file is not UTF-8")
+            1
+        }
+    }
+}
+
+priv fn usage() -> u8 needs { std.sys.Stdio } {
+    complain("usage: tree-sitter COMMAND")
+    complain("  generate GRAMMAR.JSON OUT_DIR        write parser.c, node-types.json and the headers")
+    complain("  parse GRAMMAR.JSON FILE...           print the trees of files")
+    complain("  query GRAMMAR.JSON QUERY.SCM FILE... print what a query finds, without its predicates")
+    complain("  test GRAMMAR.JSON PATH...            run the examples of corpora (.txt) and compile queries (.scm)")
+    2
+}
+
+priv fn load(path: str) -> ts.rt.Language needs { std.sys.Fs, std.sys.Stdio } fails { ts.gen.GenError, std.sys.IoError, std.Malformed } {
+    let (l, warnings) = ts.gen.load_language(std.sys.Fs.read_text(path)?)?
+    for w in warnings { complain("warning: $w") }
+    l
+}
+
+/// Parse files and print their trees.
+priv fn parse(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { ts.gen.GenError, std.sys.IoError, std.Malformed } {
+    let l = load(args[1])?
+    let status: u8 = 0
+    for i in 2..args.len() {
+        let text = std.sys.Fs.read(args[i])?
+        let t = ts.rt.parse(l, text)
+        if t.has_error(t.root_node()) { status = 1 }
+        std.sys.Stdio.write_out(t.show_places(l))?
+    }
+    status
+}
+
+/// Compile a query from a file. If something is wrong with it, say so.
+priv fn read_query(l: ts.rt.Language, path: str) -> Option<ts.rt.Query> needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let source = std.sys.Fs.read_text(path)?
+    let q = ts.rt.compile_query(l, source) catch {
+        ts.rt.QueryError { problem, at } => {
+            let place = ts.rt.place_of(source, at)
+            let what = match problem {
+                .Syntax => "syntax error"
+                .NodeType => "there is no such node type"
+                .Field => "there is no such field"
+                .Capture => "there is no such capture"
+                .Structure => "this can never match"
+            }
+            complain("$path:${place.row + 1}:${place.column + 1}: $what")
+            return .None
+        }
+    }
+    .Some(q)
+}
+
+/// Print the matches of a query. With no files, only tell whether the query is right.
+priv fn query(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { ts.gen.GenError, std.sys.IoError, std.Malformed } {
+    let l = load(args[1])?
+    let .Some(q) = read_query(l, args[2])? else { return 1 }
+    for i in 3..args.len() {
+        let text = std.sys.Fs.read(args[i])?
+        let t = ts.rt.parse(l, text)
+        let out = "${args[i]}\n"
+        let c = ts.rt.QueryCursor.new(t.root_node())
+        while c.next_match(q, t, l) is .Some(m) {
+            out.push("  pattern: ${m.pattern}\n")
+            for x in m.captures {
+                let start = x.node.start
+                let end = t.end(x.node)
+                let places = "start: (${start.row}, ${start.column}), end: (${end.row}, ${end.column})"
+                if start.row != end.row {
+                    out.push("    capture: ${q.captures[x.capture]}, $places\n")
+                    continue
+                }
+                let word = str.from_utf8(text[start.bytes.to_u64()..end.bytes.to_u64()].to_vec()) ?? ""
+                out.push("    capture: ${x.capture} - ${q.captures[x.capture]}, $places, text: `$word`\n")
+            }
+        }
+        std.sys.Stdio.write_out(out)?
+    }
+    0
+}
+
+/// Run the examples of corpus files, and compile queries. Directories stand for all in them.
+priv fn test_corpus(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { ts.gen.GenError, std.sys.IoError, std.Malformed } {
+    let l = load(args[1])?
+    let files: Vec<str> = []
+    for i in 2..args.len() { find_files(args[i], mut files)? }
+    let passed: u64 = 0
+    let failed: u64 = 0
+    let skipped: u64 = 0
+    for file in files {
+        if file.ends_with(".scm") {
+            if read_query(l, file)? is .Some(_) { passed += 1 } else { failed += 1 }
+            continue
+        }
+        for e in ts.corpus.read(std.sys.Fs.read_text(file)?) {
+            let wants_error = false
+            let skip = false
+            for a in e.attributes {
+                if a == ":error" { wants_error = true } else if a != ":fail-fast" { skip = true }
+            }
+            if skip {
+                skipped += 1
+                continue
+            }
+            let t = ts.rt.parse(l, e.input)
+            let actual = t.show(l, t.root_node())
+            if if wants_error { t.has_error(t.root_node()) } else { ts.corpus.matches(actual, e.expected) } {
+                passed += 1
+                continue
+            }
+            failed += 1
+            say("$file: ${e.name}")
+            say(if wants_error { "  expected an error" } else { "  expected: ${e.expected}" })
+            say("  actual:   $actual")
+        }
+    }
+    say("${l.name}: $passed passed, $failed failed, $skipped skipped")
+    if failed == 0 { 0 } else { 1 }
+}
+
+/// List a file, or all files in a directory.
+priv fn find_files(path: str, mut out: Vec<str>) needs { std.sys.Fs } fails { std.sys.IoError } {
+    if path.ends_with(".txt") || path.ends_with(".scm") {
+        out.push(path.clone())
+        return
+    }
+    let names: Vec<str> = []
+    for entry in std.sys.Fs.list(path)? { names.push(entry.name.clone()) }
+    names.sort()
+    for name in names {
+        if !name.starts_with(".") { find_files("$path/$name", mut out)? }
+    }
+}
+
+/// Generate a parser from a `grammar.json`.
+priv fn generate(path: str, out: str) needs { std.sys.Fs, std.sys.Stdio } fails { ts.gen.GenError, std.sys.IoError, std.Malformed } {
+    let g = ts.gen.parse_grammar(std.sys.Fs.read_text(path)?)?
+    ts.gen.prepare_grammar(mut g)?
+    let infos = ts.gen.variable_infos(g)?
+    let types = ts.gen.node_types_json(g, infos)?
+    let tables = ts.gen.build_tables(mut g, infos)?
+    let code = ts.gen.render_c(g, tables, infos, grammar_version(path)?)?
+    for w in g.warnings { complain("warning: $w") }
+    std.sys.Fs.make_dir_all(out)?
+    std.sys.write_text("$out/node-types.json", types)?
+    std.sys.write_text("$out/parser.c", code)?
+    std.sys.Fs.make_dir_all("$out/tree_sitter")?
+    std.sys.write_text("$out/tree_sitter/alloc.h", "${ts.gen.ALLOC_H}\n")?
+    std.sys.write_text("$out/tree_sitter/array.h", "${ts.gen.ARRAY_H}\n")?
+    std.sys.write_text("$out/tree_sitter/parser.h", "${ts.gen.PARSER_H}\n")?
+}
+
+/// The version in the `tree-sitter.json` next to a grammar or in a directory above it.
+priv fn grammar_version(path: str) -> (u32, u32, u32) needs { std.sys.Fs } fails { ts.gen.GenError, std.sys.IoError, std.Malformed } {
+    let parts = path.split("/")
+    while parts.len() > 0 {
+        parts.truncate(parts.len() - 1)
+        let dir = if parts.len() == 0 { "." } else { ts.gen.joined(parts, "/") }
+        let file = "$dir/tree-sitter.json"
+        if !(std.sys.Fs.exists(file)?) { continue }
+        let text = std.sys.Fs.read_text(file)?
+        let d = ts.json.parse(text) catch {
+            ts.json.Bad { at, message } => { fail ts.gen.GenError { message: "$file: $message at byte $at" } }
+        }
+        let version = d.member(d.member(0, "metadata"), "version")
+        if !d.is_str(version) { fail ts.gen.GenError { message: "$file has no version" } }
+        let numbers: Vec<u32> = [0]
+        for c in d.text(version).chars() {
+            let code: u32 = c
+            if code == 46 {
+                numbers.push(0)
+            } else if code >= 48 && code <= 57 {
+                let last = numbers.len() - 1
+                numbers[last] = numbers[last] * 10 + (code - 48)
+            } else {
+                break
+            }
+        }
+        if numbers.len() < 3 { fail ts.gen.GenError { message: "$file: the version is not of the form 1.2.3" } }
+        return (numbers[0], numbers[1], numbers[2])
+    }
+    (0, 0, 0)
+}

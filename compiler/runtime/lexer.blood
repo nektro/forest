@@ -1,0 +1,181 @@
+namespace ts.rt
+
+const NEWLINE: i32 = 10
+const BYTE_ORDER_MARK: i32 = 0xFEFF
+/// In place of a character, for a byte that is not part of any.
+const INVALID: i32 = -1
+
+struct Lexer {
+    at: Length = Length {}
+    /// The next character, or 0 at the end, and its size in bytes, or 0 if not read yet.
+    next: i32 = 0
+    next_size: u32 = 0
+    token: u32 = 0
+    token_start: Length = Length {}
+    token_end: Length = UNDEFINED
+    /// The parts of the text to read.
+    ranges: Vec<Range>
+    /// The current one. At the end there is none.
+    range: u64 = 0
+}
+
+fn Lexer.new(ranges: Vec<Range>) -> Lexer {
+    let x = Lexer { ranges: if ranges.len() == 0 { [EVERYTHING] } else { ranges.clone() } }
+    x.go_to(Length {})
+    x
+}
+
+fn Lexer.is_at_end(x: Lexer) -> bool { x.range == x.ranges.len() }
+
+/// Read from there on, or from where the next range starts.
+fn Lexer.go_to(mut x: Lexer, place: Length) {
+    x.at = place
+    for i in 0..x.ranges.len() {
+        let r = x.ranges[i]
+        if r.end.bytes > place.bytes && r.end.bytes > r.start.bytes {
+            if r.start.bytes >= place.bytes { x.at = r.start }
+            x.range = i
+            x.next = 0
+            x.next_size = 0
+            return
+        }
+    }
+    x.range = x.ranges.len()
+    x.at = x.ranges[x.ranges.len() - 1].end
+    x.next = 0
+    x.next_size = 1
+}
+
+fn Lexer.reset(mut x: Lexer, place: Length) {
+    if place.bytes != x.at.bytes { x.go_to(place) }
+}
+
+priv fn Lexer.read(mut x: Lexer, text: [u8]) {
+    let i: u64 = x.at.bytes.to_u64()
+    x.next_size = 1
+    if i >= text.len() {
+        x.range = x.ranges.len()
+        x.next = 0
+        return
+    }
+    let a: u32 = text[i].to_u32()
+    if a < 0x80 {
+        x.next = a.to_i32()
+        return
+    }
+    let (c, size) = decode(text, i)
+    x.next = c
+    x.next_size = size
+}
+
+/// The character at a place in the text, and its size.
+fn decode(text: [u8], i: u64) -> (i32, u32) {
+    let a: u32 = text[i].to_u32()
+    if a < 0x80 { return (a.to_i32(), 1) }
+    let size: u64 = if a < 0xC2 || a > 0xF4 { return (INVALID, 1) } else if a < 0xE0 { 2 } else if a < 0xF0 { 3 } else { 4 }
+    if i + size > text.len() { return (INVALID, 1) }
+    let c = a & (if size == 2 { 0x1Fu32 } else if size == 3 { 0x0Fu32 } else { 0x07u32 })
+    for k in 1..size {
+        let b: u32 = text[i + k].to_u32()
+        if b & 0xC0 != 0x80 { return (INVALID, 1) }
+        c = (c << 6u32) | (b & 0x3F)
+    }
+    // Too long, a surrogate, or too large.
+    if (size == 3 && (c < 0x800 || (c >= 0xD800 && c < 0xE000))) || (size == 4 && (c < 0x1_0000 || c > 0x10_FFFF)) { return (INVALID, 1) }
+    (c.to_i32(), size.to_u32())
+}
+
+/// Go past the next character. A token that starts here must not have `skip`ped characters.
+fn Lexer.advance(mut x: Lexer, text: [u8], skip: bool) {
+    if x.is_at_end() { return }
+    if x.next_size > 0 {
+        if x.next == NEWLINE {
+            x.at.row += 1
+            x.at.column = 0
+        } else {
+            x.at.column += x.next_size
+        }
+        x.at.bytes += x.next_size
+    }
+    while x.at.bytes >= x.ranges[x.range].end.bytes || x.ranges[x.range].end.bytes == x.ranges[x.range].start.bytes {
+        x.range += 1
+        if x.is_at_end() { break }
+        x.at = x.ranges[x.range].start
+    }
+    if skip { x.token_start = x.at }
+    if x.is_at_end() {
+        x.next = 0
+        x.next_size = 1
+        return
+    }
+    x.read(text)
+}
+
+fn Lexer.mark_end(mut x: Lexer) {
+    // A token that ends where a range starts does not need that range.
+    if !x.is_at_end() && x.range > 0 && x.at.bytes == x.ranges[x.range].start.bytes {
+        x.token_end = x.ranges[x.range - 1].end
+        return
+    }
+    x.token_end = x.at
+}
+
+fn Lexer.start(mut x: Lexer, text: [u8]) {
+    x.token_start = x.at
+    x.token_end = UNDEFINED
+    x.token = 0
+    if x.is_at_end() { return }
+    if x.at.bytes.to_u64() >= text.len() { x.range = x.ranges.len() }
+    if x.next_size == 0 {
+        if x.is_at_end() {
+            x.next = 0
+            x.next_size = 1
+        } else {
+            x.read(text)
+        }
+    }
+    if x.at.bytes == 0 && x.next == BYTE_ORDER_MARK { x.advance(text, true) }
+}
+
+/// Finish the token.
+fn Lexer.finish(mut x: Lexer) {
+    if x.token_end.is_undefined() { x.mark_end() }
+    if x.token_end.bytes < x.token_start.bytes { x.token_start = x.token_end }
+}
+
+/// Run a lexer from a state. If there is a token, it is in `x.token`.
+fn Lexer.run(mut x: Lexer, t: LexTable, text: [u8], start: u32) -> bool {
+    let state = start
+    let found = false
+    while true {
+        if t.accept[state] != NONE {
+            found = true
+            x.token = t.accept[state]
+            x.mark_end()
+        }
+        let next = NONE
+        if x.is_at_end() {
+            next = t.at_end[state]
+        } else if x.next < 0 {
+            next = t.on_invalid[state]
+        } else if x.next < 128 {
+            next = t.ascii[state.to_u64() * 128 + x.next.to_u64()]
+        } else {
+            let c: u32 = x.next.to_u32()
+            let low = t.starts[state]
+            let high = t.starts[state + 1]
+            while low < high {
+                let mid = low + (high - low) / 2
+                let r = t.ranges[mid]
+                if c < r.first { high = mid } else if c > r.last { low = mid + 1 } else {
+                    next = r.next
+                    break
+                }
+            }
+        }
+        if next == NONE { return found }
+        state = next >> 1u32
+        x.advance(text, next & 1 == 1)
+    }
+    found
+}
