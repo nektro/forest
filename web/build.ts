@@ -61,6 +61,7 @@ async function buildCompiler(): Promise<string> {
     if (Number(/version (\d+)/.exec(version)?.[1] ?? 0) < 16) env.BLOOD_CC = join(dir, "script/zig-cc");
   }
   console.log("build     compiler");
+  await $`${blood} pkg fetch`.cwd(dir).env(env).quiet();
   await $`${blood} build ts.main -o tree-sitter`.cwd(dir).env(env).quiet();
   return join(dir, "tree-sitter");
 }

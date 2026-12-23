@@ -6,13 +6,14 @@ the runtime, and needs no C code: it can parse a language straight from its `gra
 making that from a `grammar.js` needs [bun](https://bun.sh), to run the JavaScript.
 
 It does not use the `tree_sitter` package that comes with Blood. Unicode properties and case
-folding do come from Blood's `regex` package, which the first build downloads.
+folding do come from Blood's `regex` package, which `blood pkg fetch` downloads.
 
 ## Usage
 
 Needs Blood 0.0.19. Run these in this directory.
 
 ```bash
+blood pkg fetch
 blood build ts.main -o tree-sitter
 ```
 
