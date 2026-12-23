@@ -1,0 +1,236 @@
+==================
+Union types and errors
+==================
+error class A
+fun b(): C | A = error("d")
+
+---
+
+(source_file
+  (class_declaration
+    (modifiers
+      (modifier))
+    name: (type_identifier))
+  (function_declaration
+    name: (identifier)
+    parameters: (function_value_parameters)
+    return_type: (union_type
+      left: (user_type
+        (type_identifier))
+      right: (user_type
+        (type_identifier)))
+    body: (call_expression
+      function: (identifier)
+      arguments: (value_arguments
+        (value_argument
+          value: (string_literal
+            (string_content)))))))
+
+==================
+Contextual function types
+==================
+val a: context(B) C.() -> D = e
+
+---
+
+(source_file
+  (property_declaration
+    name: (identifier)
+    type: (annotated_type
+      (context_parameters
+        (user_type
+          (type_identifier)))
+      type: (function_type
+        receiver: (user_type
+          (type_identifier))
+        parameters: (function_type_parameters)
+        return_type: (user_type
+          (type_identifier))))
+    value: (identifier)))
+
+==================
+User types
+==================
+val a: B.C<D, *>.E
+val f: G<in H, out I<J<K>>>
+
+---
+
+(source_file
+  (property_declaration
+    name: (identifier)
+    type: (user_type
+      (type_identifier)
+      (type_identifier)
+      (type_arguments
+        (user_type
+          (type_identifier))
+        (star_projection))
+      (type_identifier)))
+  (property_declaration
+    name: (identifier)
+    type: (user_type
+      (type_identifier)
+      (type_arguments
+        (type_projection
+          (modifier)
+          type: (user_type
+            (type_identifier)))
+        (type_projection
+          (modifier)
+          type: (user_type
+            (type_identifier)
+            (type_arguments
+              (user_type
+                (type_identifier)
+                (type_arguments
+                  (user_type
+                    (type_identifier)))))))))))
+
+==================
+Nullable and parenthesized types
+==================
+val a: B?
+val c: (D)?
+val e: ((F) -> G)?
+val h: T & Any
+
+---
+
+(source_file
+  (property_declaration
+    name: (identifier)
+    type: (nullable_type
+      type: (user_type
+        (type_identifier))))
+  (property_declaration
+    name: (identifier)
+    type: (nullable_type
+      type: (parenthesized_type
+        (user_type
+          (type_identifier)))))
+  (property_declaration
+    name: (identifier)
+    type: (nullable_type
+      type: (parenthesized_type
+        (function_type
+          parameters: (function_type_parameters
+            (user_type
+              (type_identifier)))
+          return_type: (user_type
+            (type_identifier))))))
+  (property_declaration
+    name: (identifier)
+    type: (definitely_non_nullable_type
+      left: (user_type
+        (type_identifier))
+      right: (user_type
+        (type_identifier)))))
+
+==================
+Function types
+==================
+val a: () -> Unit
+val b: (C, d: E) -> (F) -> G
+val h: I.(J) -> K
+val l: suspend M.() -> N
+val o: @P (Q) -> R
+
+---
+
+(source_file
+  (property_declaration
+    name: (identifier)
+    type: (function_type
+      parameters: (function_type_parameters)
+      return_type: (user_type
+        (type_identifier))))
+  (property_declaration
+    name: (identifier)
+    type: (function_type
+      parameters: (function_type_parameters
+        (user_type
+          (type_identifier))
+        (parameter
+          name: (identifier)
+          type: (user_type
+            (type_identifier))))
+      return_type: (function_type
+        parameters: (function_type_parameters
+          (user_type
+            (type_identifier)))
+        return_type: (user_type
+          (type_identifier)))))
+  (property_declaration
+    name: (identifier)
+    type: (function_type
+      receiver: (user_type
+        (type_identifier))
+      parameters: (function_type_parameters
+        (user_type
+          (type_identifier)))
+      return_type: (user_type
+        (type_identifier))))
+  (property_declaration
+    name: (identifier)
+    type: (annotated_type
+      (modifier)
+      type: (function_type
+        receiver: (user_type
+          (type_identifier))
+        parameters: (function_type_parameters)
+        return_type: (user_type
+          (type_identifier)))))
+  (property_declaration
+    name: (identifier)
+    type: (annotated_type
+      (annotation
+        (user_type
+          (type_identifier)))
+      type: (function_type
+        parameters: (function_type_parameters
+          (user_type
+            (type_identifier)))
+        return_type: (user_type
+          (type_identifier))))))
+
+==================
+As and is take a type
+==================
+val a = b as? C<D> ?: e
+val f = (g as H).i
+val j = k is L<*> && m
+
+---
+
+(source_file
+  (property_declaration
+    name: (identifier)
+    value: (binary_expression
+      left: (as_expression
+        left: (identifier)
+        type: (user_type
+          (type_identifier)
+          (type_arguments
+            (user_type
+              (type_identifier)))))
+      right: (identifier)))
+  (property_declaration
+    name: (identifier)
+    value: (navigation_expression
+      receiver: (parenthesized_expression
+        (as_expression
+          left: (identifier)
+          type: (user_type
+            (type_identifier))))
+      name: (identifier)))
+  (property_declaration
+    name: (identifier)
+    value: (binary_expression
+      left: (is_expression
+        left: (identifier)
+        type: (user_type
+          (type_identifier)
+          (type_arguments
+            (star_projection))))
+      right: (identifier))))

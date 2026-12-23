@@ -1,0 +1,222 @@
+==================
+Numbers
+==================
+val a = 0 + 1_000L + 0xFFu + 0b1010UL
+val b = 1.5 + .5f + 1e10 + 2F + 1.5e-3
+val c = 1..2
+val d = 1.toInt()
+
+---
+
+(source_file
+  (property_declaration
+    name: (identifier)
+    value: (binary_expression
+      left: (binary_expression
+        left: (binary_expression
+          left: (integer_literal)
+          right: (integer_literal))
+        right: (integer_literal))
+      right: (integer_literal)))
+  (property_declaration
+    name: (identifier)
+    value: (binary_expression
+      left: (binary_expression
+        left: (binary_expression
+          left: (binary_expression
+            left: (float_literal)
+            right: (float_literal))
+          right: (float_literal))
+        right: (float_literal))
+      right: (float_literal)))
+  (property_declaration
+    name: (identifier)
+    value: (binary_expression
+      left: (integer_literal)
+      right: (integer_literal)))
+  (property_declaration
+    name: (identifier)
+    value: (call_expression
+      function: (navigation_expression
+        receiver: (integer_literal)
+        name: (identifier))
+      arguments: (value_arguments))))
+
+==================
+Booleans, null and characters
+==================
+val a = true || false
+val b = null
+val c = 'a' + '\n' + '\u00e9' + '\''
+
+---
+
+(source_file
+  (property_declaration
+    name: (identifier)
+    value: (binary_expression
+      left: (boolean_literal)
+      right: (boolean_literal)))
+  (property_declaration
+    name: (identifier)
+    value: (null_literal))
+  (property_declaration
+    name: (identifier)
+    value: (binary_expression
+      left: (binary_expression
+        left: (binary_expression
+          left: (character_literal)
+          right: (character_literal))
+        right: (character_literal))
+      right: (character_literal))))
+
+==================
+Strings
+==================
+val a = ""
+val b = "a // b\t\u0041"
+val c = "$a $`b c` ${d["e"]} $ $1"
+val f = "/* a */"
+
+---
+
+(source_file
+  (property_declaration
+    name: (identifier)
+    value: (string_literal))
+  (property_declaration
+    name: (identifier)
+    value: (string_literal
+      (string_content)
+      (escape_sequence)
+      (escape_sequence)))
+  (property_declaration
+    name: (identifier)
+    value: (string_literal
+      (interpolated_identifier)
+      (string_content)
+      (interpolated_identifier)
+      (string_content)
+      (interpolation
+        (index_expression
+          receiver: (identifier)
+          index: (string_literal
+            (string_content))))
+      (string_content)
+      (string_content)
+      (string_content)
+      (string_content)
+      (string_content)))
+  (property_declaration
+    name: (identifier)
+    value: (string_literal
+      (string_content))))
+
+==================
+Multiline strings
+==================
+val a = """
+  "b" $c ${d}
+  // e \n
+"""
+val f = """"g""""
+val h = """"""
+
+---
+
+(source_file
+  (property_declaration
+    name: (identifier)
+    value: (multiline_string_literal
+      (string_content)
+      (string_content)
+      (string_content)
+      (string_content)
+      (string_content)
+      (interpolated_identifier)
+      (string_content)
+      (interpolation
+        (identifier))
+      (string_content)))
+  (property_declaration
+    name: (identifier)
+    value: (multiline_string_literal
+      (string_content)
+      (string_content)))
+  (property_declaration
+    name: (identifier)
+    value: (multiline_string_literal)))
+
+==================
+Multi-dollar strings
+==================
+val a = $$"$b $$c $${d}"
+val e = $$$"""$$f $$$g $$${h}"""
+
+---
+
+(source_file
+  (property_declaration
+    name: (identifier)
+    value: (string_literal
+      (string_content)
+      (string_content)
+      (interpolated_identifier)
+      (string_content)
+      (interpolation
+        (identifier))))
+  (property_declaration
+    name: (identifier)
+    value: (multiline_string_literal
+      (string_content)
+      (string_content)
+      (string_content)
+      (interpolated_identifier)
+      (string_content)
+      (interpolation
+        (identifier)))))
+
+==================
+Comments
+==================
+// a
+/* b */
+/** c /* d */ */
+/**/
+/***/
+val e = 1 // f /* g
+val h /* i */ = /* j // */ 2
+
+---
+
+(source_file
+  (line_comment)
+  (block_comment)
+  (block_comment
+    (block_comment))
+  (block_comment)
+  (block_comment)
+  (property_declaration
+    name: (identifier)
+    value: (integer_literal))
+  (line_comment)
+  (property_declaration
+    name: (identifier)
+    (block_comment)
+    (block_comment)
+    value: (integer_literal)))
+
+==================
+Backquoted identifiers
+==================
+fun `a b`() = `c d`.`e`
+
+---
+
+(source_file
+  (function_declaration
+    name: (identifier)
+    parameters: (function_value_parameters)
+    body: (navigation_expression
+      receiver: (identifier)
+      name: (identifier))))

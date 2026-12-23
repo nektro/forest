@@ -1,0 +1,937 @@
+==================
+An annotation with one argument
+==================
+@A(1)
+fun b() {}
+@C("d")
+val e = 1
+class F {
+    @G(1)
+    class H
+    @I(j) fun k() {}
+}
+fun l() {
+    @M(1)
+    val n = 1
+    @Q(r) s()
+}
+
+---
+
+(source_file
+  (function_declaration
+    (modifiers
+      (annotation
+        (constructor_invocation
+          type: (user_type
+            (type_identifier))
+          arguments: (value_arguments
+            (value_argument
+              value: (integer_literal))))))
+    name: (identifier)
+    parameters: (function_value_parameters)
+    body: (block))
+  (property_declaration
+    (modifiers
+      (annotation
+        (constructor_invocation
+          type: (user_type
+            (type_identifier))
+          arguments: (value_arguments
+            (value_argument
+              value: (string_literal
+                (string_content)))))))
+    name: (identifier)
+    value: (integer_literal))
+  (class_declaration
+    name: (type_identifier)
+    body: (class_body
+      (class_declaration
+        (modifiers
+          (annotation
+            (constructor_invocation
+              type: (user_type
+                (type_identifier))
+              arguments: (value_arguments
+                (value_argument
+                  value: (integer_literal))))))
+        name: (type_identifier))
+      (function_declaration
+        (modifiers
+          (annotation
+            (constructor_invocation
+              type: (user_type
+                (type_identifier))
+              arguments: (value_arguments
+                (value_argument
+                  value: (identifier))))))
+        name: (identifier)
+        parameters: (function_value_parameters)
+        body: (block))))
+  (function_declaration
+    name: (identifier)
+    parameters: (function_value_parameters)
+    body: (block
+      (property_declaration
+        (modifiers
+          (annotation
+            (constructor_invocation
+              type: (user_type
+                (type_identifier))
+              arguments: (value_arguments
+                (value_argument
+                  value: (integer_literal))))))
+        name: (identifier)
+        value: (integer_literal))
+      (annotated_expression
+        (annotation
+          (constructor_invocation
+            type: (user_type
+              (type_identifier))
+            arguments: (value_arguments
+              (value_argument
+                value: (identifier)))))
+        expression: (call_expression
+          function: (identifier)
+          arguments: (value_arguments))))))
+
+==================
+Annotated object
+==================
+@A object B { val c = 1 }
+@D(1)
+object E {
+    fun f() {}
+}
+
+---
+
+(source_file
+  (object_declaration
+    (modifiers
+      (annotation
+        (user_type
+          (type_identifier))))
+    name: (type_identifier)
+    body: (class_body
+      (property_declaration
+        name: (identifier)
+        value: (integer_literal))))
+  (object_declaration
+    (modifiers
+      (annotation
+        (constructor_invocation
+          type: (user_type
+            (type_identifier))
+          arguments: (value_arguments
+            (value_argument
+              value: (integer_literal))))))
+    name: (type_identifier)
+    body: (class_body
+      (function_declaration
+        name: (identifier)
+        parameters: (function_value_parameters)
+        body: (block)))))
+
+==================
+Destructuring
+==================
+fun f() {
+    val [a, b: Int] = c
+    val (d = e, _) = g
+    (val h = i, val j) = k
+    [val l, var m] = n
+    for ([o, p] in q) { }
+    r { [s, t], (val u = v) -> w }
+}
+
+---
+
+(source_file
+  (function_declaration
+    name: (identifier)
+    parameters: (function_value_parameters)
+    body: (block
+      (property_declaration
+        pattern: (multi_variable_declaration
+          (variable_declaration
+            name: (identifier))
+          (variable_declaration
+            name: (identifier)
+            type: (user_type
+              (type_identifier))))
+        value: (identifier))
+      (property_declaration
+        pattern: (multi_variable_declaration
+          (variable_declaration
+            name: (identifier)
+            property: (identifier))
+          (variable_declaration
+            name: (identifier)))
+        value: (identifier))
+      (property_declaration
+        pattern: (multi_variable_declaration
+          (variable_declaration
+            name: (identifier)
+            property: (identifier))
+          (variable_declaration
+            name: (identifier)))
+        value: (identifier))
+      (property_declaration
+        pattern: (multi_variable_declaration
+          (variable_declaration
+            name: (identifier))
+          (variable_declaration
+            name: (identifier)))
+        value: (identifier))
+      (for_statement
+        pattern: (multi_variable_declaration
+          (variable_declaration
+            name: (identifier))
+          (variable_declaration
+            name: (identifier)))
+        collection: (identifier)
+        body: (block))
+      (call_expression
+        function: (identifier)
+        lambda: (lambda_literal
+          parameters: (lambda_parameters
+            (multi_variable_declaration
+              (variable_declaration
+                name: (identifier))
+              (variable_declaration
+                name: (identifier)))
+            (multi_variable_declaration
+              (variable_declaration
+                name: (identifier)
+                property: (identifier))))
+          (identifier))))))
+
+==================
+Backing fields
+==================
+class A {
+    val a: List<B>
+        field = mutableListOf()
+    val c: D
+        internal field: E = F()
+        get() = field
+}
+
+---
+
+(source_file
+  (class_declaration
+    name: (type_identifier)
+    body: (class_body
+      (property_declaration
+        name: (identifier)
+        type: (user_type
+          (type_identifier)
+          (type_arguments
+            (user_type
+              (type_identifier))))
+        backing_field: (backing_field
+          value: (call_expression
+            function: (identifier)
+            arguments: (value_arguments))))
+      (property_declaration
+        name: (identifier)
+        type: (user_type
+          (type_identifier))
+        backing_field: (backing_field
+          (modifiers
+            (modifier))
+          type: (user_type
+            (type_identifier))
+          value: (call_expression
+            function: (identifier)
+            arguments: (value_arguments)))
+        getter: (getter
+          body: (identifier))))))
+
+==================
+Companion blocks and members
+==================
+class A {
+    companion { val b = 1 }
+}
+companion fun A.c() {}
+
+---
+
+(source_file
+  (class_declaration
+    name: (type_identifier)
+    body: (class_body
+      (companion_block
+        body: (class_body
+          (property_declaration
+            name: (identifier)
+            value: (integer_literal))))))
+  (function_declaration
+    (modifiers
+      (modifier))
+    receiver: (user_type
+      (type_identifier))
+    name: (identifier)
+    parameters: (function_value_parameters)
+    body: (block)))
+
+==================
+Modified members
+==================
+class A : suspend (B) -> C, context(D) () -> E {
+    @F init { }
+}
+val g = suspend fun() { }
+
+---
+
+(source_file
+  (class_declaration
+    name: (type_identifier)
+    supertypes: (delegation_specifiers
+      (annotated_type
+        (modifier)
+        (function_type
+          parameters: (function_type_parameters
+            (user_type
+              (type_identifier)))
+          return_type: (user_type
+            (type_identifier))))
+      (annotated_type
+        (context_parameters
+          (user_type
+            (type_identifier)))
+        (function_type
+          parameters: (function_type_parameters)
+          return_type: (user_type
+            (type_identifier)))))
+    body: (class_body
+      (anonymous_initializer
+        (modifiers
+          (annotation
+            (user_type
+              (type_identifier))))
+        body: (block))))
+  (property_declaration
+    name: (identifier)
+    value: (anonymous_function
+      (modifiers
+        (modifier))
+      parameters: (function_value_parameters)
+      body: (block))))
+
+==================
+File header
+==================
+#!/usr/bin/env kotlin
+@file:Foo(1)
+@file:[Bar Baz]
+
+package a.data.b
+
+import a.b
+import a.b.*
+import a.value as c;
+
+---
+
+(source_file
+  (shebang)
+  (file_annotation
+    (constructor_invocation
+      type: (user_type
+        (type_identifier))
+      arguments: (value_arguments
+        (value_argument
+          value: (integer_literal)))))
+  (file_annotation
+    (user_type
+      (type_identifier))
+    (user_type
+      (type_identifier)))
+  (package_header
+    name: (qualified_identifier
+      (identifier)
+      (identifier)
+      (identifier)))
+  (import
+    name: (qualified_identifier
+      (identifier)
+      (identifier)))
+  (import
+    name: (qualified_identifier
+      (identifier)
+      (identifier))
+    (wildcard_import))
+  (import
+    name: (qualified_identifier
+      (identifier)
+      (identifier))
+    alias: (identifier)))
+
+==================
+Class
+==================
+@Foo internal data class A<in T : B, out U> @Inject private constructor(
+    val a: Int = 1,
+    vararg b: T,
+) : C<T>(a), D, E by b
+
+---
+
+(source_file
+  (class_declaration
+    (modifiers
+      (annotation
+        (user_type
+          (type_identifier)))
+      (modifier)
+      (modifier))
+    name: (type_identifier)
+    type_parameters: (type_parameters
+      (type_parameter
+        (type_parameter_modifiers
+          (modifier))
+        name: (type_identifier)
+        bound: (user_type
+          (type_identifier)))
+      (type_parameter
+        (type_parameter_modifiers
+          (modifier))
+        name: (type_identifier)))
+    constructor: (primary_constructor
+      (modifiers
+        (annotation
+          (user_type
+            (type_identifier)))
+        (modifier))
+      (class_parameter
+        name: (identifier)
+        type: (user_type
+          (type_identifier))
+        default_value: (integer_literal))
+      (class_parameter
+        (modifiers
+          (modifier))
+        name: (identifier)
+        type: (user_type
+          (type_identifier))))
+    supertypes: (delegation_specifiers
+      (constructor_invocation
+        type: (user_type
+          (type_identifier)
+          (type_arguments
+            (user_type
+              (type_identifier))))
+        arguments: (value_arguments
+          (value_argument
+            value: (identifier))))
+      (user_type
+        (type_identifier))
+      (explicit_delegation
+        type: (user_type
+          (type_identifier))
+        delegate: (identifier)))))
+
+==================
+Class delegation leaves the braces to the body
+==================
+class A(b: B) : B by b { val x = 1 }
+class C : D by e.f<G>(1), H { }
+class I : J by lazy({ 1 }) { }
+
+---
+
+(source_file
+  (class_declaration
+    name: (type_identifier)
+    constructor: (primary_constructor
+      (class_parameter
+        name: (identifier)
+        type: (user_type
+          (type_identifier))))
+    supertypes: (delegation_specifiers
+      (explicit_delegation
+        type: (user_type
+          (type_identifier))
+        delegate: (identifier)))
+    body: (class_body
+      (property_declaration
+        name: (identifier)
+        value: (integer_literal))))
+  (class_declaration
+    name: (type_identifier)
+    supertypes: (delegation_specifiers
+      (explicit_delegation
+        type: (user_type
+          (type_identifier))
+        delegate: (call_expression
+          function: (navigation_expression
+            receiver: (identifier)
+            name: (identifier))
+          type_arguments: (type_arguments
+            (user_type
+              (type_identifier)))
+          arguments: (value_arguments
+            (value_argument
+              value: (integer_literal)))))
+      (user_type
+        (type_identifier)))
+    body: (class_body))
+  (class_declaration
+    name: (type_identifier)
+    supertypes: (delegation_specifiers
+      (explicit_delegation
+        type: (user_type
+          (type_identifier))
+        delegate: (call_expression
+          function: (identifier)
+          arguments: (value_arguments
+            (value_argument
+              value: (lambda_literal
+                (integer_literal)))))))
+    body: (class_body)))
+
+==================
+Class members
+==================
+class A {
+    init { a }
+    constructor() : this(1)
+    constructor(b: B) : super(b) { c() }
+    companion object
+    private companion object D : E() { }
+    inner class F
+    abstract val g: Int
+}
+
+---
+
+(source_file
+  (class_declaration
+    name: (type_identifier)
+    body: (class_body
+      (anonymous_initializer
+        body: (block
+          (identifier)))
+      (secondary_constructor
+        parameters: (function_value_parameters)
+        delegation: (constructor_delegation_call
+          arguments: (value_arguments
+            (value_argument
+              value: (integer_literal)))))
+      (secondary_constructor
+        parameters: (function_value_parameters
+          (parameter
+            name: (identifier)
+            type: (user_type
+              (type_identifier))))
+        delegation: (constructor_delegation_call
+          arguments: (value_arguments
+            (value_argument
+              value: (identifier))))
+        body: (block
+          (call_expression
+            function: (identifier)
+            arguments: (value_arguments))))
+      (companion_object)
+      (companion_object
+        (modifiers
+          (modifier))
+        name: (type_identifier)
+        supertypes: (delegation_specifiers
+          (constructor_invocation
+            type: (user_type
+              (type_identifier))
+            arguments: (value_arguments)))
+        body: (class_body))
+      (class_declaration
+        (modifiers
+          (modifier))
+        name: (type_identifier))
+      (property_declaration
+        (modifiers
+          (modifier))
+        name: (identifier)
+        type: (user_type
+          (type_identifier))))))
+
+==================
+Interfaces, objects and type aliases
+==================
+interface A
+fun interface B { fun c(): Int }
+data object C : A
+private typealias D<T> = (T) -> E
+
+---
+
+(source_file
+  (class_declaration
+    name: (type_identifier))
+  (class_declaration
+    name: (type_identifier)
+    body: (class_body
+      (function_declaration
+        name: (identifier)
+        parameters: (function_value_parameters)
+        return_type: (user_type
+          (type_identifier)))))
+  (object_declaration
+    (modifiers
+      (modifier))
+    name: (type_identifier)
+    supertypes: (delegation_specifiers
+      (user_type
+        (type_identifier))))
+  (type_alias
+    (modifiers
+      (modifier))
+    name: (type_identifier)
+    type_parameters: (type_parameters
+      (type_parameter
+        name: (type_identifier)))
+    type: (function_type
+      parameters: (function_type_parameters
+        (user_type
+          (type_identifier)))
+      return_type: (user_type
+        (type_identifier)))))
+
+==================
+Enum
+==================
+enum class A(val b: Int) {
+    C(1),
+    @Foo D(2) { fun e() = 1 },
+    ;
+    fun g() {}
+}
+enum class H { I, J }
+enum class K { ; val x = 1 }
+
+---
+
+(source_file
+  (class_declaration
+    (modifiers
+      (modifier))
+    name: (type_identifier)
+    constructor: (primary_constructor
+      (class_parameter
+        name: (identifier)
+        type: (user_type
+          (type_identifier))))
+    body: (class_body
+      (enum_entry
+        name: (identifier)
+        arguments: (value_arguments
+          (value_argument
+            value: (integer_literal))))
+      (enum_entry
+        (modifiers
+          (annotation
+            (user_type
+              (type_identifier))))
+        name: (identifier)
+        arguments: (value_arguments
+          (value_argument
+            value: (integer_literal)))
+        body: (class_body
+          (function_declaration
+            name: (identifier)
+            parameters: (function_value_parameters)
+            body: (integer_literal))))
+      (function_declaration
+        name: (identifier)
+        parameters: (function_value_parameters)
+        body: (block))))
+  (class_declaration
+    (modifiers
+      (modifier))
+    name: (type_identifier)
+    body: (class_body
+      (enum_entry
+        name: (identifier))
+      (enum_entry
+        name: (identifier))))
+  (class_declaration
+    (modifiers
+      (modifier))
+    name: (type_identifier)
+    body: (class_body
+      (property_declaration
+        name: (identifier)
+        value: (integer_literal)))))
+
+==================
+Functions
+==================
+fun a() {}
+suspend inline fun <reified T : A> B<T>?.c(a: Int, noinline b: () -> Unit = {}): T where T : D = e
+fun (() -> Unit).f()
+fun A.B<C>.g() {}
+context(log: Logger, Foo)
+fun h() {}
+
+---
+
+(source_file
+  (function_declaration
+    name: (identifier)
+    parameters: (function_value_parameters)
+    body: (block))
+  (function_declaration
+    (modifiers
+      (modifier)
+      (modifier))
+    type_parameters: (type_parameters
+      (type_parameter
+        (type_parameter_modifiers
+          (modifier))
+        name: (type_identifier)
+        bound: (user_type
+          (type_identifier))))
+    receiver: (user_type
+      (type_identifier)
+      (type_arguments
+        (user_type
+          (type_identifier))))
+    name: (identifier)
+    parameters: (function_value_parameters
+      (parameter
+        name: (identifier)
+        type: (user_type
+          (type_identifier)))
+      (parameter
+        (modifiers
+          (modifier))
+        name: (identifier)
+        type: (function_type
+          parameters: (function_type_parameters)
+          return_type: (user_type
+            (type_identifier)))
+        default_value: (lambda_literal)))
+    return_type: (user_type
+      (type_identifier))
+    (type_constraints
+      (type_constraint
+        name: (type_identifier)
+        bound: (user_type
+          (type_identifier))))
+    body: (identifier))
+  (function_declaration
+    receiver: (parenthesized_type
+      (function_type
+        parameters: (function_type_parameters)
+        return_type: (user_type
+          (type_identifier))))
+    name: (identifier)
+    parameters: (function_value_parameters))
+  (function_declaration
+    receiver: (user_type
+      (type_identifier)
+      (type_identifier)
+      (type_arguments
+        (user_type
+          (type_identifier))))
+    name: (identifier)
+    parameters: (function_value_parameters)
+    body: (block))
+  (function_declaration
+    (modifiers
+      (context_parameters
+        (parameter
+          name: (identifier)
+          type: (user_type
+            (type_identifier)))
+        (user_type
+          (type_identifier))))
+    name: (identifier)
+    parameters: (function_value_parameters)
+    body: (block)))
+
+==================
+Properties
+==================
+const val a = 1
+val <T> List<T>.b: Int get() = 1
+lateinit var c: String
+val d by lazy { 1 }
+val (e, _: Int) = f
+
+---
+
+(source_file
+  (property_declaration
+    (modifiers
+      (modifier))
+    name: (identifier)
+    value: (integer_literal))
+  (property_declaration
+    type_parameters: (type_parameters
+      (type_parameter
+        name: (type_identifier)))
+    receiver: (user_type
+      (type_identifier)
+      (type_arguments
+        (user_type
+          (type_identifier))))
+    name: (identifier)
+    type: (user_type
+      (type_identifier))
+    getter: (getter
+      body: (integer_literal)))
+  (property_declaration
+    (modifiers
+      (modifier))
+    name: (identifier)
+    type: (user_type
+      (type_identifier)))
+  (property_declaration
+    name: (identifier)
+    delegate: (property_delegate
+      value: (call_expression
+        function: (identifier)
+        lambda: (lambda_literal
+          (integer_literal)))))
+  (property_declaration
+    pattern: (multi_variable_declaration
+      (variable_declaration
+        name: (identifier))
+      (variable_declaration
+        name: (identifier)
+        type: (user_type
+          (type_identifier))))
+    value: (identifier)))
+
+==================
+Annotated declarations
+==================
+@A
+@B(1, c = 2)
+fun d() {}
+@get:E @[F G] val h = 1
+fun i() {
+    @J val k = 1
+    @L m()
+    @N for (o in p) q
+}
+
+---
+
+(source_file
+  (function_declaration
+    (modifiers
+      (annotation
+        (user_type
+          (type_identifier)))
+      (annotation
+        (constructor_invocation
+          type: (user_type
+            (type_identifier))
+          arguments: (value_arguments
+            (value_argument
+              value: (integer_literal))
+            (value_argument
+              name: (identifier)
+              value: (integer_literal))))))
+    name: (identifier)
+    parameters: (function_value_parameters)
+    body: (block))
+  (property_declaration
+    (modifiers
+      (annotation
+        target: (use_site_target)
+        (user_type
+          (type_identifier)))
+      (annotation
+        (user_type
+          (type_identifier))
+        (user_type
+          (type_identifier))))
+    name: (identifier)
+    value: (integer_literal))
+  (function_declaration
+    name: (identifier)
+    parameters: (function_value_parameters)
+    body: (block
+      (property_declaration
+        (modifiers
+          (annotation
+            (user_type
+              (type_identifier))))
+        name: (identifier)
+        value: (integer_literal))
+      (annotated_expression
+        (annotation
+          (user_type
+            (type_identifier)))
+        expression: (call_expression
+          function: (identifier)
+          arguments: (value_arguments)))
+      (annotated_expression
+        (annotation
+          (user_type
+            (type_identifier)))
+        expression: (for_statement
+          name: (identifier)
+          collection: (identifier)
+          body: (identifier))))))
+
+==================
+Soft keywords are identifiers
+==================
+val value = data.open.get().set
+fun open(inner: Int, out: data) = by + init
+fun f() {
+    data = value
+    field
+    file.where { constructor }
+}
+
+---
+
+(source_file
+  (property_declaration
+    name: (identifier)
+    value: (navigation_expression
+      receiver: (call_expression
+        function: (navigation_expression
+          receiver: (navigation_expression
+            receiver: (identifier)
+            name: (identifier))
+          name: (identifier))
+        arguments: (value_arguments))
+      name: (identifier)))
+  (function_declaration
+    name: (identifier)
+    parameters: (function_value_parameters
+      (parameter
+        name: (identifier)
+        type: (user_type
+          (type_identifier)))
+      (parameter
+        name: (identifier)
+        type: (user_type
+          (type_identifier))))
+    body: (binary_expression
+      left: (identifier)
+      right: (identifier)))
+  (function_declaration
+    name: (identifier)
+    parameters: (function_value_parameters)
+    body: (block
+      (assignment
+        left: (identifier)
+        right: (identifier))
+      (identifier)
+      (call_expression
+        function: (navigation_expression
+          receiver: (identifier)
+          name: (identifier))
+        lambda: (lambda_literal
+          (identifier))))))

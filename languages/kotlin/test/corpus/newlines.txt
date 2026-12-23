@@ -1,0 +1,502 @@
+==================
+Comments between a call and its continuation
+==================
+val a = b
+    /* c */
+    .d()
+    // e
+    // f
+    .g() // h
+    ?.i
+
+---
+
+(source_file
+  (property_declaration
+    name: (identifier)
+    value: (navigation_expression
+      receiver: (call_expression
+        function: (navigation_expression
+          receiver: (call_expression
+            function: (navigation_expression
+              receiver: (identifier)
+              operator: (commented_token)
+              name: (identifier))
+            arguments: (value_arguments))
+          operator: (commented_token)
+          name: (identifier))
+        arguments: (value_arguments))
+      (line_comment)
+      name: (identifier))))
+
+==================
+As on the next line
+==================
+val a = b
+    as C
+val d = e()
+    as? F ?: g
+fun h() {
+    i
+    assert(j)
+}
+
+---
+
+(source_file
+  (property_declaration
+    name: (identifier)
+    value: (as_expression
+      left: (identifier)
+      type: (user_type
+        (type_identifier))))
+  (property_declaration
+    name: (identifier)
+    value: (binary_expression
+      left: (as_expression
+        left: (call_expression
+          function: (identifier)
+          arguments: (value_arguments))
+        type: (user_type
+          (type_identifier)))
+      right: (identifier)))
+  (function_declaration
+    name: (identifier)
+    parameters: (function_value_parameters)
+    body: (block
+      (identifier)
+      (call_expression
+        function: (identifier)
+        arguments: (value_arguments
+          (value_argument
+            value: (identifier)))))))
+
+==================
+A block comment before a statement
+==================
+fun f() {
+    val a = b()
+    /* c */ d()
+}
+
+---
+
+(source_file
+  (function_declaration
+    name: (identifier)
+    parameters: (function_value_parameters)
+    body: (block
+      (property_declaration
+        name: (identifier)
+        value: (call_expression
+          function: (identifier)
+          arguments: (value_arguments)))
+      (block_comment)
+      (call_expression
+        function: (identifier)
+        arguments: (value_arguments)))))
+
+==================
+A name after a class on the next line
+==================
+fun f() {
+    class C
+    ::C
+}
+fun g()
+    : Int = 1
+class D
+internal constructor(val a: Int)
+
+---
+
+(source_file
+  (function_declaration
+    name: (identifier)
+    parameters: (function_value_parameters)
+    body: (block
+      (class_declaration
+        name: (type_identifier))
+      (callable_reference
+        name: (identifier))))
+  (function_declaration
+    name: (identifier)
+    parameters: (function_value_parameters)
+    return_type: (user_type
+      (type_identifier))
+    body: (integer_literal))
+  (class_declaration
+    name: (type_identifier)
+    constructor: (primary_constructor
+      (modifiers
+        (modifier))
+      (class_parameter
+        name: (identifier)
+        type: (user_type
+          (type_identifier))))))
+
+==================
+A newline ends a statement
+==================
+fun f() {
+    a
+    -b
+    return
+    c()
+    d
+    (e)
+    g
+    [h]
+}
+
+---
+
+(source_file
+  (function_declaration
+    name: (identifier)
+    parameters: (function_value_parameters)
+    body: (block
+      (identifier)
+      (prefix_expression
+        operand: (identifier))
+      (return_expression)
+      (call_expression
+        function: (identifier)
+        arguments: (value_arguments))
+      (identifier)
+      (parenthesized_expression
+        (identifier))
+      (identifier)
+      (collection_literal
+        (identifier)))))
+
+==================
+Newlines inside brackets and after operators
+==================
+val x = (a
+    - b) +
+    c
+val y = foo(
+    d
+        + e,
+)
+
+---
+
+(source_file
+  (property_declaration
+    name: (identifier)
+    value: (binary_expression
+      left: (parenthesized_expression
+        (binary_expression
+          left: (identifier)
+          right: (identifier)))
+      right: (identifier)))
+  (property_declaration
+    name: (identifier)
+    value: (call_expression
+      function: (identifier)
+      arguments: (value_arguments
+        (value_argument
+          value: (binary_expression
+            left: (identifier)
+            right: (identifier)))))))
+
+==================
+Continuation lines
+==================
+val x = a
+    // comment
+    .b()
+
+    // comment
+    ?.c
+    ?: d
+    && e
+val y =
+    f
+
+---
+
+(source_file
+  (property_declaration
+    name: (identifier)
+    value: (binary_expression
+      left: (binary_expression
+        left: (navigation_expression
+          receiver: (call_expression
+            function: (navigation_expression
+              receiver: (identifier)
+              operator: (commented_token)
+              name: (identifier))
+            arguments: (value_arguments))
+          operator: (commented_token)
+          name: (identifier))
+        right: (identifier))
+      right: (identifier)))
+  (property_declaration
+    name: (identifier)
+    value: (identifier)))
+
+==================
+Else, catch and finally on their own lines
+==================
+fun f() {
+    if (a) b
+    // comment
+    else c
+    try {
+    }
+    catch (e: E) {
+    }
+    finally {
+    }
+    catches()
+}
+
+---
+
+(source_file
+  (function_declaration
+    name: (identifier)
+    parameters: (function_value_parameters)
+    body: (block
+      (if_expression
+        condition: (identifier)
+        consequence: (identifier)
+        (line_comment)
+        alternative: (identifier))
+      (try_expression
+        body: (block)
+        (catch_block
+          name: (identifier)
+          type: (user_type
+            (type_identifier))
+          body: (block))
+        (finally_block
+          body: (block)))
+      (call_expression
+        function: (identifier)
+        arguments: (value_arguments)))))
+
+==================
+Else belongs to the nearest if, or the when
+==================
+fun f() {
+    if (a) if (b) c else d
+    when (x) {
+        1 -> if (a) b
+        else -> c
+    }
+}
+
+---
+
+(source_file
+  (function_declaration
+    name: (identifier)
+    parameters: (function_value_parameters)
+    body: (block
+      (if_expression
+        condition: (identifier)
+        consequence: (if_expression
+          condition: (identifier)
+          consequence: (identifier)
+          alternative: (identifier)))
+      (when_expression
+        subject: (when_subject
+          value: (identifier))
+        (when_entry
+          condition: (integer_literal)
+          body: (if_expression
+            condition: (identifier)
+            consequence: (identifier)))
+        (when_entry
+          body: (identifier))))))
+
+==================
+Accessors on the next lines
+==================
+class A {
+    val a: Int
+        get() = 1
+    var b = 2
+        @Foo private set
+    var c = 3
+        get
+        set(value) { field = value }
+    fun get() = 4
+}
+
+---
+
+(source_file
+  (class_declaration
+    name: (type_identifier)
+    body: (class_body
+      (property_declaration
+        name: (identifier)
+        type: (user_type
+          (type_identifier))
+        getter: (getter
+          body: (integer_literal)))
+      (property_declaration
+        name: (identifier)
+        value: (integer_literal)
+        setter: (setter
+          (modifiers
+            (annotation
+              (user_type
+                (type_identifier)))
+            (modifier))))
+      (property_declaration
+        name: (identifier)
+        value: (integer_literal)
+        getter: (getter)
+        setter: (setter
+          parameter: (parameter
+            name: (identifier))
+          body: (block
+            (assignment
+              left: (identifier)
+              right: (identifier)))))
+      (function_declaration
+        name: (identifier)
+        parameters: (function_value_parameters)
+        body: (integer_literal)))))
+
+==================
+Calls of get and set after a local property
+==================
+fun f() {
+    val x = 1
+    get(x)
+    set(x)
+}
+
+---
+
+(source_file
+  (function_declaration
+    name: (identifier)
+    parameters: (function_value_parameters)
+    body: (block
+      (property_declaration
+        name: (identifier)
+        value: (integer_literal))
+      (call_expression
+        function: (identifier)
+        arguments: (value_arguments
+          (value_argument
+            value: (identifier))))
+      (call_expression
+        function: (identifier)
+        arguments: (value_arguments
+          (value_argument
+            value: (identifier)))))))
+
+==================
+Clauses and bodies on the next line
+==================
+class A<T>
+    : B()
+    where T : C
+{
+}
+val x: Int
+    by lazy { 1 }
+
+---
+
+(source_file
+  (class_declaration
+    name: (type_identifier)
+    type_parameters: (type_parameters
+      (type_parameter
+        name: (type_identifier)))
+    supertypes: (delegation_specifiers
+      (constructor_invocation
+        type: (user_type
+          (type_identifier))
+        arguments: (value_arguments)))
+    (type_constraints
+      (type_constraint
+        name: (type_identifier)
+        bound: (user_type
+          (type_identifier))))
+    body: (class_body))
+  (property_declaration
+    name: (identifier)
+    type: (user_type
+      (type_identifier))
+    delegate: (property_delegate
+      value: (call_expression
+        function: (identifier)
+        lambda: (lambda_literal
+          (integer_literal))))))
+
+==================
+A comment that ends like a continuation
+==================
+fun f() {
+    a()
+    // b.
+    val c = 1
+    // d =
+    e()
+    // f {
+    g
+    // h ||
+
+    // i:
+    j
+}
+
+---
+
+(source_file
+  (function_declaration
+    name: (identifier)
+    parameters: (function_value_parameters)
+    body: (block
+      (call_expression
+        function: (identifier)
+        arguments: (value_arguments))
+      (line_comment)
+      (property_declaration
+        name: (identifier)
+        value: (integer_literal))
+      (line_comment)
+      (call_expression
+        function: (identifier)
+        arguments: (value_arguments))
+      (line_comment)
+      (identifier)
+      (line_comment)
+      (line_comment)
+      (identifier))))
+
+==================
+Semicolons
+==================
+fun a() = 1; fun b() = 2;
+fun c() { d; e;; f }
+
+---
+
+(source_file
+  (function_declaration
+    name: (identifier)
+    parameters: (function_value_parameters)
+    body: (integer_literal))
+  (function_declaration
+    name: (identifier)
+    parameters: (function_value_parameters)
+    body: (integer_literal))
+  (function_declaration
+    name: (identifier)
+    parameters: (function_value_parameters)
+    body: (block
+      (identifier)
+      (identifier)
+      (identifier))))

@@ -1,0 +1,752 @@
+==================
+Type arguments before a member
+==================
+val a = B<C>.D::e
+val f = g.(h)()
+val i = J??::k
+
+---
+
+(source_file
+  (property_declaration
+    name: (identifier)
+    value: (callable_reference
+      receiver: (navigation_expression
+        receiver: (identifier)
+        type_arguments: (type_arguments
+          (user_type
+            (type_identifier)))
+        name: (identifier))
+      name: (identifier)))
+  (property_declaration
+    name: (identifier)
+    value: (call_expression
+      function: (navigation_expression
+        receiver: (identifier)
+        name: (parenthesized_expression
+          (identifier)))
+      arguments: (value_arguments)))
+  (property_declaration
+    name: (identifier)
+    value: (callable_reference
+      receiver: (identifier)
+      name: (identifier))))
+
+==================
+Return of a labeled this
+==================
+fun f() {
+    if (a)
+        return this@b.c()
+    else
+        return
+    if (d) e else;
+    g @H { i }
+    `j k`@ while (l) break@`j k`
+}
+
+---
+
+(source_file
+  (function_declaration
+    name: (identifier)
+    parameters: (function_value_parameters)
+    body: (block
+      (if_expression
+        condition: (identifier)
+        consequence: (return_expression
+          value: (call_expression
+            function: (navigation_expression
+              receiver: (this_expression
+                label: (label))
+              name: (identifier))
+            arguments: (value_arguments)))
+        alternative: (return_expression))
+      (if_expression
+        condition: (identifier)
+        consequence: (identifier))
+      (call_expression
+        function: (identifier)
+        lambda: (annotated_expression
+          (annotation
+            (user_type
+              (type_identifier)))
+          expression: (lambda_literal
+            (identifier))))
+      (labeled_statement
+        label: (label)
+        statement: (while_statement
+          condition: (identifier)
+          body: (break_expression
+            label: (label)))))))
+
+==================
+Precedence
+==================
+val a = b || c && d == e < f in g ?: h to i..j + k * -l as M
+val n = !o.p()!!
+
+---
+
+(source_file
+  (property_declaration
+    name: (identifier)
+    value: (binary_expression
+      left: (identifier)
+      right: (binary_expression
+        left: (identifier)
+        right: (binary_expression
+          left: (identifier)
+          right: (binary_expression
+            left: (identifier)
+            right: (binary_expression
+              left: (identifier)
+              right: (binary_expression
+                left: (identifier)
+                right: (infix_expression
+                  left: (identifier)
+                  function: (identifier)
+                  right: (binary_expression
+                    left: (identifier)
+                    right: (binary_expression
+                      left: (identifier)
+                      right: (binary_expression
+                        left: (identifier)
+                        right: (as_expression
+                          left: (prefix_expression
+                            operand: (identifier))
+                          type: (user_type
+                            (type_identifier))))))))))))))
+  (property_declaration
+    name: (identifier)
+    value: (prefix_expression
+      operand: (postfix_expression
+        operand: (call_expression
+          function: (navigation_expression
+            receiver: (identifier)
+            name: (identifier))
+          arguments: (value_arguments))))))
+
+==================
+Left associativity
+==================
+val a = b - c - d
+val e = f to g to h
+val i = j ?: k ?: l
+
+---
+
+(source_file
+  (property_declaration
+    name: (identifier)
+    value: (binary_expression
+      left: (binary_expression
+        left: (identifier)
+        right: (identifier))
+      right: (identifier)))
+  (property_declaration
+    name: (identifier)
+    value: (infix_expression
+      left: (infix_expression
+        left: (identifier)
+        function: (identifier)
+        right: (identifier))
+      function: (identifier)
+      right: (identifier)))
+  (property_declaration
+    name: (identifier)
+    value: (binary_expression
+      left: (binary_expression
+        left: (identifier)
+        right: (identifier))
+      right: (identifier))))
+
+==================
+Comparisons and type arguments
+==================
+fun f() {
+    a < b
+    a<b
+    a<b>(c)
+    a<b, c>(d)
+    a < b.c || d > e
+    f<G<H>>()
+    i<J>::k
+}
+
+---
+
+(source_file
+  (function_declaration
+    name: (identifier)
+    parameters: (function_value_parameters)
+    body: (block
+      (binary_expression
+        left: (identifier)
+        right: (identifier))
+      (binary_expression
+        left: (identifier)
+        right: (identifier))
+      (call_expression
+        function: (identifier)
+        type_arguments: (type_arguments
+          (user_type
+            (type_identifier)))
+        arguments: (value_arguments
+          (value_argument
+            value: (identifier))))
+      (call_expression
+        function: (identifier)
+        type_arguments: (type_arguments
+          (user_type
+            (type_identifier))
+          (user_type
+            (type_identifier)))
+        arguments: (value_arguments
+          (value_argument
+            value: (identifier))))
+      (binary_expression
+        left: (binary_expression
+          left: (identifier)
+          right: (navigation_expression
+            receiver: (identifier)
+            name: (identifier)))
+        right: (binary_expression
+          left: (identifier)
+          right: (identifier)))
+      (call_expression
+        function: (identifier)
+        type_arguments: (type_arguments
+          (user_type
+            (type_identifier)
+            (type_arguments
+              (user_type
+                (type_identifier)))))
+        arguments: (value_arguments))
+      (callable_reference
+        receiver: (identifier)
+        type_arguments: (type_arguments
+          (user_type
+            (type_identifier)))
+        name: (identifier)))))
+
+==================
+Calls and trailing lambdas
+==================
+val a = b(1, c = 2, *d) { e }
+val f = g { }.h { i, (j, k): L -> i }
+val m = n o@{ return@o 1 }
+val p = q()()[r, s]
+
+---
+
+(source_file
+  (property_declaration
+    name: (identifier)
+    value: (call_expression
+      function: (identifier)
+      arguments: (value_arguments
+        (value_argument
+          value: (integer_literal))
+        (value_argument
+          name: (identifier)
+          value: (integer_literal))
+        (value_argument
+          value: (identifier)))
+      lambda: (lambda_literal
+        (identifier))))
+  (property_declaration
+    name: (identifier)
+    value: (call_expression
+      function: (navigation_expression
+        receiver: (call_expression
+          function: (identifier)
+          lambda: (lambda_literal))
+        name: (identifier))
+      lambda: (lambda_literal
+        parameters: (lambda_parameters
+          (variable_declaration
+            name: (identifier))
+          (multi_variable_declaration
+            (variable_declaration
+              name: (identifier))
+            (variable_declaration
+              name: (identifier)))
+          type: (user_type
+            (type_identifier)))
+        (identifier))))
+  (property_declaration
+    name: (identifier)
+    value: (call_expression
+      function: (identifier)
+      lambda: (labeled_expression
+        label: (label)
+        expression: (lambda_literal
+          (return_expression
+            label: (label)
+            value: (integer_literal))))))
+  (property_declaration
+    name: (identifier)
+    value: (index_expression
+      receiver: (call_expression
+        function: (call_expression
+          function: (identifier)
+          arguments: (value_arguments))
+        arguments: (value_arguments))
+      index: (identifier)
+      index: (identifier))))
+
+==================
+Lambdas and anonymous functions
+==================
+val a = { -> 1 }
+val b = { x: Int, _ -> x }
+val c = fun(x: Int): Int { return x }
+val d = fun A.(x) = x
+val e = suspend { 1 }
+
+---
+
+(source_file
+  (property_declaration
+    name: (identifier)
+    value: (lambda_literal
+      (integer_literal)))
+  (property_declaration
+    name: (identifier)
+    value: (lambda_literal
+      parameters: (lambda_parameters
+        (variable_declaration
+          name: (identifier)
+          type: (user_type
+            (type_identifier)))
+        (variable_declaration
+          name: (identifier)))
+      (identifier)))
+  (property_declaration
+    name: (identifier)
+    value: (anonymous_function
+      parameters: (function_value_parameters
+        (parameter
+          name: (identifier)
+          type: (user_type
+            (type_identifier))))
+      return_type: (user_type
+        (type_identifier))
+      body: (block
+        (return_expression
+          value: (identifier)))))
+  (property_declaration
+    name: (identifier)
+    value: (anonymous_function
+      receiver: (user_type
+        (type_identifier))
+      parameters: (function_value_parameters
+        (parameter
+          name: (identifier)))
+      body: (identifier)))
+  (property_declaration
+    name: (identifier)
+    value: (call_expression
+      function: (identifier)
+      lambda: (lambda_literal
+        (integer_literal)))))
+
+==================
+Object and collection literals
+==================
+val a = object : B(1), C { val d = 1 }
+val e = object { }
+val f = [1, 2]
+
+---
+
+(source_file
+  (property_declaration
+    name: (identifier)
+    value: (object_literal
+      supertypes: (delegation_specifiers
+        (constructor_invocation
+          type: (user_type
+            (type_identifier))
+          arguments: (value_arguments
+            (value_argument
+              value: (integer_literal))))
+        (user_type
+          (type_identifier)))
+      body: (class_body
+        (property_declaration
+          name: (identifier)
+          value: (integer_literal)))))
+  (property_declaration
+    name: (identifier)
+    value: (object_literal
+      body: (class_body)))
+  (property_declaration
+    name: (identifier)
+    value: (collection_literal
+      (integer_literal)
+      (integer_literal))))
+
+==================
+Navigation and references
+==================
+val a = b?.c.d
+val e = ::f
+val g = H::class.java
+val i = J?::k
+val l = "m"::length
+
+---
+
+(source_file
+  (property_declaration
+    name: (identifier)
+    value: (navigation_expression
+      receiver: (navigation_expression
+        receiver: (identifier)
+        name: (identifier))
+      name: (identifier)))
+  (property_declaration
+    name: (identifier)
+    value: (callable_reference
+      name: (identifier)))
+  (property_declaration
+    name: (identifier)
+    value: (navigation_expression
+      receiver: (callable_reference
+        receiver: (identifier)
+        name: (identifier))
+      name: (identifier)))
+  (property_declaration
+    name: (identifier)
+    value: (callable_reference
+      receiver: (identifier)
+      name: (identifier)))
+  (property_declaration
+    name: (identifier)
+    value: (callable_reference
+      receiver: (string_literal
+        (string_content))
+      name: (identifier))))
+
+==================
+This, super and labels
+==================
+fun f() {
+    this.a = this@B.c
+    super.d()
+    super<E>@F.g()
+    h@ while (true) { break@h; continue@h }
+    return@f
+}
+
+---
+
+(source_file
+  (function_declaration
+    name: (identifier)
+    parameters: (function_value_parameters)
+    body: (block
+      (assignment
+        left: (navigation_expression
+          receiver: (this_expression)
+          name: (identifier))
+        right: (navigation_expression
+          receiver: (this_expression
+            label: (label))
+          name: (identifier)))
+      (call_expression
+        function: (navigation_expression
+          receiver: (super_expression)
+          name: (identifier))
+        arguments: (value_arguments))
+      (call_expression
+        function: (navigation_expression
+          receiver: (super_expression
+            type: (user_type
+              (type_identifier))
+            label: (label))
+          name: (identifier))
+        arguments: (value_arguments))
+      (labeled_statement
+        label: (label)
+        statement: (while_statement
+          condition: (boolean_literal)
+          body: (block
+            (break_expression
+              label: (label))
+            (continue_expression
+              label: (label)))))
+      (return_expression
+        label: (label)))))
+
+==================
+Assignments
+==================
+fun f() {
+    a = b
+    a.b[c] += d
+    a++
+    --b
+}
+
+---
+
+(source_file
+  (function_declaration
+    name: (identifier)
+    parameters: (function_value_parameters)
+    body: (block
+      (assignment
+        left: (identifier)
+        right: (identifier))
+      (assignment
+        left: (index_expression
+          receiver: (navigation_expression
+            receiver: (identifier)
+            name: (identifier))
+          index: (identifier))
+        right: (identifier))
+      (postfix_expression
+        operand: (identifier))
+      (prefix_expression
+        operand: (identifier)))))
+
+==================
+If
+==================
+val a = if (b) c else if (d) { e } else f
+fun g() {
+    if (h) return
+    if (i) { j } else { k }
+    if (l) m = n
+    if (o) ; else p
+}
+
+---
+
+(source_file
+  (property_declaration
+    name: (identifier)
+    value: (if_expression
+      condition: (identifier)
+      consequence: (identifier)
+      alternative: (if_expression
+        condition: (identifier)
+        consequence: (block
+          (identifier))
+        alternative: (identifier))))
+  (function_declaration
+    name: (identifier)
+    parameters: (function_value_parameters)
+    body: (block
+      (if_expression
+        condition: (identifier)
+        consequence: (return_expression))
+      (if_expression
+        condition: (identifier)
+        consequence: (block
+          (identifier))
+        alternative: (block
+          (identifier)))
+      (if_expression
+        condition: (identifier)
+        consequence: (assignment
+          left: (identifier)
+          right: (identifier)))
+      (if_expression
+        condition: (identifier)
+        alternative: (identifier)))))
+
+==================
+When
+==================
+val a = when (val b = c) {
+    1, 2 -> d
+    in e, !in f -> { g }
+    is H, !is I -> j
+    is K if l > 1 -> m
+    else -> n
+}
+val o = when { p -> q; else -> r }
+
+---
+
+(source_file
+  (property_declaration
+    name: (identifier)
+    value: (when_expression
+      subject: (when_subject
+        name: (identifier)
+        value: (identifier))
+      (when_entry
+        condition: (integer_literal)
+        condition: (integer_literal)
+        body: (identifier))
+      (when_entry
+        condition: (range_test
+          value: (identifier))
+        condition: (range_test
+          value: (identifier))
+        body: (block
+          (identifier)))
+      (when_entry
+        condition: (type_test
+          type: (user_type
+            (type_identifier)))
+        condition: (type_test
+          type: (user_type
+            (type_identifier)))
+        body: (identifier))
+      (when_entry
+        condition: (type_test
+          type: (user_type
+            (type_identifier)))
+        guard: (when_guard
+          condition: (binary_expression
+            left: (identifier)
+            right: (integer_literal)))
+        body: (identifier))
+      (when_entry
+        body: (identifier))))
+  (property_declaration
+    name: (identifier)
+    value: (when_expression
+      (when_entry
+        condition: (identifier)
+        body: (identifier))
+      (when_entry
+        body: (identifier)))))
+
+==================
+Loops
+==================
+fun f() {
+    for (a in b) c
+    for ((d, e: Int) in f) { }
+    while (g) h()
+    do { i } while (j)
+    do k() while (l)
+    while (m);
+}
+
+---
+
+(source_file
+  (function_declaration
+    name: (identifier)
+    parameters: (function_value_parameters)
+    body: (block
+      (for_statement
+        name: (identifier)
+        collection: (identifier)
+        body: (identifier))
+      (for_statement
+        pattern: (multi_variable_declaration
+          (variable_declaration
+            name: (identifier))
+          (variable_declaration
+            name: (identifier)
+            type: (user_type
+              (type_identifier))))
+        collection: (identifier)
+        body: (block))
+      (while_statement
+        condition: (identifier)
+        body: (call_expression
+          function: (identifier)
+          arguments: (value_arguments)))
+      (do_while_statement
+        body: (block
+          (identifier))
+        condition: (identifier))
+      (do_while_statement
+        body: (call_expression
+          function: (identifier)
+          arguments: (value_arguments))
+        condition: (identifier))
+      (while_statement
+        condition: (identifier)))))
+
+==================
+Try and throw
+==================
+val a = try { b } catch (c: D) { e } finally { f }
+val g = h ?: throw I()
+val j = k(try { l } catch (m: N) { o }
+)
+
+---
+
+(source_file
+  (property_declaration
+    name: (identifier)
+    value: (try_expression
+      body: (block
+        (identifier))
+      (catch_block
+        name: (identifier)
+        type: (user_type
+          (type_identifier))
+        body: (block
+          (identifier)))
+      (finally_block
+        body: (block
+          (identifier)))))
+  (property_declaration
+    name: (identifier)
+    value: (binary_expression
+      left: (identifier)
+      right: (throw_expression
+        value: (call_expression
+          function: (identifier)
+          arguments: (value_arguments)))))
+  (property_declaration
+    name: (identifier)
+    value: (call_expression
+      function: (identifier)
+      arguments: (value_arguments
+        (value_argument
+          value: (try_expression
+            body: (block
+              (identifier))
+            (catch_block
+              name: (identifier)
+              type: (user_type
+                (type_identifier))
+              body: (block
+                (identifier)))))))))
+
+==================
+Negated keywords
+==================
+val a = !isEmpty()
+val b = !inside
+val c = d !in e
+val f = g !is H
+
+---
+
+(source_file
+  (property_declaration
+    name: (identifier)
+    value: (prefix_expression
+      operand: (call_expression
+        function: (identifier)
+        arguments: (value_arguments))))
+  (property_declaration
+    name: (identifier)
+    value: (prefix_expression
+      operand: (identifier)))
+  (property_declaration
+    name: (identifier)
+    value: (binary_expression
+      left: (identifier)
+      right: (identifier)))
+  (property_declaration
+    name: (identifier)
+    value: (is_expression
+      left: (identifier)
+      type: (user_type
+        (type_identifier)))))
