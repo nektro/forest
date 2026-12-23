@@ -1,0 +1,32 @@
+==================
+CRLF line endings
+==================
+a = 1
+b {
+  c = <<EOT
+x ${y}
+EOT
+  d = "z" # e
+}
+---
+
+(config_file
+  (attribute
+    name: (identifier)
+    value: (number))
+  (block
+    type: (identifier)
+    body: (body
+      (attribute
+        name: (identifier)
+        value: (heredoc
+          delimiter: (heredoc_identifier)
+          (template_literal)
+          (template_interpolation
+            (identifier))
+          end: (heredoc_end)))
+      (attribute
+        name: (identifier)
+        value: (string
+          (template_literal)))
+      (comment))))

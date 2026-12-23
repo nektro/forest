@@ -1,0 +1,458 @@
+==================
+Literals
+==================
+a = 1
+b = 1.5
+c = 1e10
+d = 2.5E-3
+e = true
+f = false
+g = null
+---
+
+(config_file
+  (attribute
+    name: (identifier)
+    value: (number))
+  (attribute
+    name: (identifier)
+    value: (number))
+  (attribute
+    name: (identifier)
+    value: (number))
+  (attribute
+    name: (identifier)
+    value: (number))
+  (attribute
+    name: (identifier)
+    value: (boolean))
+  (attribute
+    name: (identifier)
+    value: (boolean))
+  (attribute
+    name: (identifier)
+    value: (null)))
+
+==================
+Variables and traversals
+==================
+a = var.name
+b = data.aws_ami.ubuntu.id
+c = list[0]
+d = list.0.id
+e = map["key"]
+f = true_value
+---
+
+(config_file
+  (attribute
+    name: (identifier)
+    value: (attribute_access
+      object: (identifier)
+      attribute: (identifier)))
+  (attribute
+    name: (identifier)
+    value: (attribute_access
+      object: (attribute_access
+        object: (attribute_access
+          object: (identifier)
+          attribute: (identifier))
+        attribute: (identifier))
+      attribute: (identifier)))
+  (attribute
+    name: (identifier)
+    value: (index_access
+      object: (identifier)
+      index: (number)))
+  (attribute
+    name: (identifier)
+    value: (attribute_access
+      object: (index_access
+        object: (identifier)
+        index: (number))
+      attribute: (identifier)))
+  (attribute
+    name: (identifier)
+    value: (index_access
+      object: (identifier)
+      index: (string
+        (template_literal))))
+  (attribute
+    name: (identifier)
+    value: (identifier)))
+
+==================
+Splats
+==================
+a = aws_instance.web[*].id
+b = list.*.name
+c = list[*]
+d = list.*
+---
+
+(config_file
+  (attribute
+    name: (identifier)
+    value: (attribute_access
+      object: (splat
+        object: (attribute_access
+          object: (identifier)
+          attribute: (identifier)))
+      attribute: (identifier)))
+  (attribute
+    name: (identifier)
+    value: (attribute_access
+      object: (splat
+        object: (identifier))
+      attribute: (identifier)))
+  (attribute
+    name: (identifier)
+    value: (splat
+      object: (identifier)))
+  (attribute
+    name: (identifier)
+    value: (splat
+      object: (identifier))))
+
+==================
+Function calls
+==================
+a = upper("x")
+b = max(1, 2, 3,)
+c = min(var.list...)
+d = timestamp()
+e = provider::aws::arn_parse(var.arn)
+f = jsonencode({
+  a = 1
+})
+---
+
+(config_file
+  (attribute
+    name: (identifier)
+    value: (function_call
+      function: (identifier)
+      arguments: (arguments
+        (string
+          (template_literal)))))
+  (attribute
+    name: (identifier)
+    value: (function_call
+      function: (identifier)
+      arguments: (arguments
+        (number)
+        (number)
+        (number))))
+  (attribute
+    name: (identifier)
+    value: (function_call
+      function: (identifier)
+      arguments: (arguments
+        (attribute_access
+          object: (identifier)
+          attribute: (identifier)))))
+  (attribute
+    name: (identifier)
+    value: (function_call
+      function: (identifier)
+      arguments: (arguments)))
+  (attribute
+    name: (identifier)
+    value: (function_call
+      namespace: (identifier)
+      namespace: (identifier)
+      function: (identifier)
+      arguments: (arguments
+        (attribute_access
+          object: (identifier)
+          attribute: (identifier)))))
+  (attribute
+    name: (identifier)
+    value: (function_call
+      function: (identifier)
+      arguments: (arguments
+        (object
+          (object_element
+            key: (identifier)
+            value: (number)))))))
+
+==================
+Operators
+==================
+a = 1 + 2 * 3
+b = (1 + 2) * 3
+c = a - b - c
+d = -x
+e = !a && b || c
+f = a == b != c
+g = a < b
+h = a >= b
+i = 10 % 3 / 2
+j = !!x
+---
+
+(config_file
+  (attribute
+    name: (identifier)
+    value: (binary_expression
+      left: (number)
+      right: (binary_expression
+        left: (number)
+        right: (number))))
+  (attribute
+    name: (identifier)
+    value: (binary_expression
+      left: (parenthesized_expression
+        (binary_expression
+          left: (number)
+          right: (number)))
+      right: (number)))
+  (attribute
+    name: (identifier)
+    value: (binary_expression
+      left: (binary_expression
+        left: (identifier)
+        right: (identifier))
+      right: (identifier)))
+  (attribute
+    name: (identifier)
+    value: (unary_expression
+      operand: (identifier)))
+  (attribute
+    name: (identifier)
+    value: (binary_expression
+      left: (binary_expression
+        left: (unary_expression
+          operand: (identifier))
+        right: (identifier))
+      right: (identifier)))
+  (attribute
+    name: (identifier)
+    value: (binary_expression
+      left: (binary_expression
+        left: (identifier)
+        right: (identifier))
+      right: (identifier)))
+  (attribute
+    name: (identifier)
+    value: (binary_expression
+      left: (identifier)
+      right: (identifier)))
+  (attribute
+    name: (identifier)
+    value: (binary_expression
+      left: (identifier)
+      right: (identifier)))
+  (attribute
+    name: (identifier)
+    value: (binary_expression
+      left: (binary_expression
+        left: (number)
+        right: (number))
+      right: (number)))
+  (attribute
+    name: (identifier)
+    value: (unary_expression
+      operand: (unary_expression
+        operand: (identifier)))))
+
+==================
+Conditional expressions
+==================
+a = x ? 1 : 2
+b = x ? y ? 1 : 2 : 3
+c = x ? 1 : y ? 2 : 3
+d = length(l) > 0 ? l[0] : null
+---
+
+(config_file
+  (attribute
+    name: (identifier)
+    value: (conditional_expression
+      condition: (identifier)
+      consequence: (number)
+      alternative: (number)))
+  (attribute
+    name: (identifier)
+    value: (conditional_expression
+      condition: (identifier)
+      consequence: (conditional_expression
+        condition: (identifier)
+        consequence: (number)
+        alternative: (number))
+      alternative: (number)))
+  (attribute
+    name: (identifier)
+    value: (conditional_expression
+      condition: (identifier)
+      consequence: (number)
+      alternative: (conditional_expression
+        condition: (identifier)
+        consequence: (number)
+        alternative: (number))))
+  (attribute
+    name: (identifier)
+    value: (conditional_expression
+      condition: (binary_expression
+        left: (function_call
+          function: (identifier)
+          arguments: (arguments
+            (identifier)))
+        right: (number))
+      consequence: (index_access
+        object: (identifier)
+        index: (number))
+      alternative: (null))))
+
+==================
+Tuples
+==================
+a = []
+b = [1, 2, 3]
+c = [
+  "a",
+  "b",
+]
+---
+
+(config_file
+  (attribute
+    name: (identifier)
+    value: (tuple))
+  (attribute
+    name: (identifier)
+    value: (tuple
+      (number)
+      (number)
+      (number)))
+  (attribute
+    name: (identifier)
+    value: (tuple
+      (string
+        (template_literal))
+      (string
+        (template_literal)))))
+
+==================
+Objects
+==================
+a = {}
+b = { a = 1, b = 2 }
+c = {
+  a = 1
+  "b" = 2
+  c : 3
+  (var.key) = 4
+}
+---
+
+(config_file
+  (attribute
+    name: (identifier)
+    value: (object))
+  (attribute
+    name: (identifier)
+    value: (object
+      (object_element
+        key: (identifier)
+        value: (number))
+      (object_element
+        key: (identifier)
+        value: (number))))
+  (attribute
+    name: (identifier)
+    value: (object
+      (object_element
+        key: (identifier)
+        value: (number))
+      (object_element
+        key: (string
+          (template_literal))
+        value: (number))
+      (object_element
+        key: (identifier)
+        value: (number))
+      (object_element
+        key: (parenthesized_expression
+          (attribute_access
+            object: (identifier)
+            attribute: (identifier)))
+        value: (number)))))
+
+==================
+For expressions
+==================
+a = [for s in var.list : upper(s)]
+b = [for i, v in var.list : "${i}=${v}" if v != ""]
+c = {for k, v in var.map : k => v}
+d = {for k, v in var.map : v => k... if k != "x"}
+e = [for x in a ? b : c : x]
+---
+
+(config_file
+  (attribute
+    name: (identifier)
+    value: (for_tuple_expression
+      intro: (for_intro
+        value: (identifier)
+        collection: (attribute_access
+          object: (identifier)
+          attribute: (identifier)))
+      result: (function_call
+        function: (identifier)
+        arguments: (arguments
+          (identifier)))))
+  (attribute
+    name: (identifier)
+    value: (for_tuple_expression
+      intro: (for_intro
+        key: (identifier)
+        value: (identifier)
+        collection: (attribute_access
+          object: (identifier)
+          attribute: (identifier)))
+      result: (string
+        (template_interpolation
+          (identifier))
+        (template_literal)
+        (template_interpolation
+          (identifier)))
+      condition: (binary_expression
+        left: (identifier)
+        right: (string))))
+  (attribute
+    name: (identifier)
+    value: (for_object_expression
+      intro: (for_intro
+        key: (identifier)
+        value: (identifier)
+        collection: (attribute_access
+          object: (identifier)
+          attribute: (identifier)))
+      key: (identifier)
+      value: (identifier)))
+  (attribute
+    name: (identifier)
+    value: (for_object_expression
+      intro: (for_intro
+        key: (identifier)
+        value: (identifier)
+        collection: (attribute_access
+          object: (identifier)
+          attribute: (identifier)))
+      key: (identifier)
+      value: (identifier)
+      condition: (binary_expression
+        left: (identifier)
+        right: (string
+          (template_literal)))))
+  (attribute
+    name: (identifier)
+    value: (for_tuple_expression
+      intro: (for_intro
+        value: (identifier)
+        collection: (conditional_expression
+          condition: (identifier)
+          consequence: (identifier)
+          alternative: (identifier)))
+      result: (identifier))))

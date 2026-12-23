@@ -1,0 +1,224 @@
+==================
+Strings
+==================
+a = ""
+b = "hello"
+c = "a\nb\t\"c\"\\ \u00e9 \U0001F600"
+---
+
+(config_file
+  (attribute
+    name: (identifier)
+    value: (string))
+  (attribute
+    name: (identifier)
+    value: (string
+      (template_literal)))
+  (attribute
+    name: (identifier)
+    value: (string
+      (template_literal)
+      (escape_sequence)
+      (template_literal)
+      (escape_sequence)
+      (escape_sequence)
+      (template_literal)
+      (escape_sequence)
+      (escape_sequence)
+      (template_literal)
+      (escape_sequence)
+      (template_literal)
+      (escape_sequence))))
+
+==================
+Interpolation
+==================
+a = "Hello, ${var.name}!"
+b = "${a}${b}"
+c = "${~ x ~}"
+d = "${"nested ${x}"}"
+---
+
+(config_file
+  (attribute
+    name: (identifier)
+    value: (string
+      (template_literal)
+      (template_interpolation
+        (attribute_access
+          object: (identifier)
+          attribute: (identifier)))
+      (template_literal)))
+  (attribute
+    name: (identifier)
+    value: (string
+      (template_interpolation
+        (identifier))
+      (template_interpolation
+        (identifier))))
+  (attribute
+    name: (identifier)
+    value: (string
+      (template_interpolation
+        (identifier))))
+  (attribute
+    name: (identifier)
+    value: (string
+      (template_interpolation
+        (string
+          (template_literal)
+          (template_interpolation
+            (identifier)))))))
+
+==================
+Template escapes and lone signs
+==================
+a = "$${literal} %%{literal}"
+b = "$HOME 100% $"
+c = "$$x"
+---
+
+(config_file
+  (attribute
+    name: (identifier)
+    value: (string
+      (escape_sequence)
+      (template_literal)
+      (escape_sequence)
+      (template_literal)))
+  (attribute
+    name: (identifier)
+    value: (string
+      (template_literal)))
+  (attribute
+    name: (identifier)
+    value: (string
+      (template_literal))))
+
+==================
+Comment markers in strings
+==================
+a = "//example.com/${path}"
+b = "#${x}"
+c = "/* ${x} */"
+---
+
+(config_file
+  (attribute
+    name: (identifier)
+    value: (string
+      (template_literal)
+      (template_interpolation
+        (identifier))))
+  (attribute
+    name: (identifier)
+    value: (string
+      (template_literal)
+      (template_interpolation
+        (identifier))))
+  (attribute
+    name: (identifier)
+    value: (string
+      (template_literal)
+      (template_interpolation
+        (identifier))
+      (template_literal))))
+
+==================
+If directive
+==================
+a = "%{ if x }yes%{ endif }"
+b = "%{ if x }yes%{ else }no%{ endif }"
+c = "%{~ if x ~}yes%{~ else ~}no%{~ endif ~}"
+---
+
+(config_file
+  (attribute
+    name: (identifier)
+    value: (string
+      (template_if
+        condition: (identifier)
+        (template_literal))))
+  (attribute
+    name: (identifier)
+    value: (string
+      (template_if
+        condition: (identifier)
+        (template_literal)
+        (template_literal))))
+  (attribute
+    name: (identifier)
+    value: (string
+      (template_if
+        condition: (identifier)
+        (template_literal)
+        (template_literal)))))
+
+==================
+For directive
+==================
+a = "%{ for x in list }${x},%{ endfor }"
+b = "%{ for k, v in map }${k}=${v}%{ endfor }"
+c = "%{ for x in l }%{ if x }y%{ endif }%{ endfor }"
+---
+
+(config_file
+  (attribute
+    name: (identifier)
+    value: (string
+      (template_for
+        value: (identifier)
+        collection: (identifier)
+        (template_interpolation
+          (identifier))
+        (template_literal))))
+  (attribute
+    name: (identifier)
+    value: (string
+      (template_for
+        key: (identifier)
+        value: (identifier)
+        collection: (identifier)
+        (template_interpolation
+          (identifier))
+        (template_literal)
+        (template_interpolation
+          (identifier)))))
+  (attribute
+    name: (identifier)
+    value: (string
+      (template_for
+        value: (identifier)
+        collection: (identifier)
+        (template_if
+          condition: (identifier)
+          (template_literal))))))
+
+==================
+Template keywords as identifiers
+==================
+for = 1
+if = 2
+in = 3
+endfor = 4
+a = x.for
+---
+
+(config_file
+  (attribute
+    name: (identifier)
+    value: (number))
+  (attribute
+    name: (identifier)
+    value: (number))
+  (attribute
+    name: (identifier)
+    value: (number))
+  (attribute
+    name: (identifier)
+    value: (number))
+  (attribute
+    name: (identifier)
+    value: (attribute_access
+      object: (identifier)
+      attribute: (identifier))))

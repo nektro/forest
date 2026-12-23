@@ -1,0 +1,39 @@
+{
+  "$schema": "https://tree-sitter.github.io/tree-sitter/assets/schemas/config.schema.json",
+  "grammars": [
+    {
+      "name": "hcl",
+      "camelcase": "Hcl",
+      "title": "HCL",
+      "scope": "source.hcl",
+      "file-types": [
+        "hcl",
+        "tf",
+        "tfvars",
+        "tofu",
+        "nomad"
+      ],
+      "highlights": "queries/highlights.scm",
+      "injection-regex": "^(hcl|terraform|tf)$",
+      "class-name": "TreeSitterHcl"
+    }
+  ],
+  "metadata": {
+    "version": "0.3.0",
+    "license": "MIT",
+    "description": "HCL grammar for tree-sitter",
+    "links": {
+      "repository": "https://github.com/nektro/forest"
+    }
+  },
+  "bindings": {
+    "c": false,
+    "go": false,
+    "java": false,
+    "node": false,
+    "python": false,
+    "rust": false,
+    "swift": false,
+    "zig": false
+  }
+}

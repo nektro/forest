@@ -23,6 +23,7 @@ The demo is at https://nektro.github.io/forest/.
 | gitattributes | [languages/gitattributes](languages/gitattributes) | none |
 | Gleam | [languages/gleam](languages/gleam) | none |
 | Go | [languages/go](languages/go) | none |
+| HCL (Terraform, Nomad, Packer) | [languages/hcl](languages/hcl) | none |
 | HTML | [languages/html](languages/html) | none |
 | Java | [languages/java](languages/java) | none |
 | JSON (and JSONC, JSON Lines) | [languages/json](languages/json) | none |

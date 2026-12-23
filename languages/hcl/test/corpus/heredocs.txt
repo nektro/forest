@@ -1,0 +1,230 @@
+==================
+Heredoc
+==================
+a = <<EOT
+hello
+world
+EOT
+b = 1
+---
+
+(config_file
+  (attribute
+    name: (identifier)
+    value: (heredoc
+      delimiter: (heredoc_identifier)
+      (template_literal)
+      end: (heredoc_end)))
+  (attribute
+    name: (identifier)
+    value: (number)))
+
+==================
+Indented heredoc
+==================
+a = <<-EOT
+    hello
+      world
+    EOT
+---
+
+(config_file
+  (attribute
+    name: (identifier)
+    value: (heredoc
+      delimiter: (heredoc_identifier)
+      (template_literal)
+      end: (heredoc_end))))
+
+==================
+Empty heredoc
+==================
+a = <<EOF
+EOF
+---
+
+(config_file
+  (attribute
+    name: (identifier)
+    value: (heredoc
+      delimiter: (heredoc_identifier)
+      end: (heredoc_end))))
+
+==================
+Heredoc with interpolation and directives
+==================
+user_data = <<-EOT
+  #!/bin/bash
+  echo "${var.greeting}" > /tmp/out
+  %{ for ip in var.ips ~}
+  server ${ip}
+  %{ endfor ~}
+  %{ if var.debug }set -x%{ endif }
+EOT
+---
+
+(config_file
+  (attribute
+    name: (identifier)
+    value: (heredoc
+      delimiter: (heredoc_identifier)
+      (template_literal)
+      (template_interpolation
+        (attribute_access
+          object: (identifier)
+          attribute: (identifier)))
+      (template_literal)
+      (template_for
+        value: (identifier)
+        collection: (attribute_access
+          object: (identifier)
+          attribute: (identifier))
+        (template_literal)
+        (template_interpolation
+          (identifier))
+        (template_literal))
+      (template_literal)
+      (template_if
+        condition: (attribute_access
+          object: (identifier)
+          attribute: (identifier))
+        (template_literal))
+      end: (heredoc_end))))
+
+==================
+Heredoc with shell variables and signs
+==================
+a = <<EOF
+export PATH=$PATH:/opt/bin
+echo 100%
+echo $${literal}
+EOF
+---
+
+(config_file
+  (attribute
+    name: (identifier)
+    value: (heredoc
+      delimiter: (heredoc_identifier)
+      (template_literal)
+      (escape_sequence)
+      (template_literal)
+      end: (heredoc_end))))
+
+==================
+Other delimiters in an exact-word heredoc
+==================
+a = <<EOT
+EOF
+END
+EOTX
+ EOT2
+EOT
+---
+
+(config_file
+  (attribute
+    name: (identifier)
+    value: (heredoc
+      delimiter: (heredoc_identifier)
+      (template_literal)
+      end: (heredoc_end))))
+
+==================
+Lower-case delimiter
+==================
+a = <<json
+{"a": 1}
+DONE
+json
+---
+
+(config_file
+  (attribute
+    name: (identifier)
+    value: (heredoc
+      delimiter: (heredoc_identifier)
+      (template_literal)
+      end: (heredoc_end))))
+
+==================
+Other delimiter
+==================
+policy = <<POLICY
+{
+  "Version": "2012-10-17"
+}
+POLICY
+---
+
+(config_file
+  (attribute
+    name: (identifier)
+    value: (heredoc
+      delimiter: (heredoc_identifier)
+      (template_literal)
+      end: (heredoc_end))))
+
+==================
+Delimiter after an interpolation
+==================
+a = <<SCRIPT
+cmd ${x}SCRIPT
+echo $SCRIPT
+SCRIPT
+---
+
+(config_file
+  (attribute
+    name: (identifier)
+    value: (heredoc
+      delimiter: (heredoc_identifier)
+      (template_literal)
+      (template_interpolation
+        (identifier))
+      (template_literal)
+      end: (heredoc_end))))
+
+==================
+Comment markers in a heredoc
+==================
+a = <<EOT
+# not a comment ${x}
+// nor this ${y}
+/* nor this */
+EOT
+---
+
+(config_file
+  (attribute
+    name: (identifier)
+    value: (heredoc
+      delimiter: (heredoc_identifier)
+      (template_literal)
+      (template_interpolation
+        (identifier))
+      (template_literal)
+      (template_interpolation
+        (identifier))
+      (template_literal)
+      end: (heredoc_end))))
+
+==================
+Heredoc in an expression
+==================
+a = trimspace(<<EOT
+  hello
+EOT
+)
+---
+
+(config_file
+  (attribute
+    name: (identifier)
+    value: (function_call
+      function: (identifier)
+      arguments: (arguments
+        (heredoc
+          delimiter: (heredoc_identifier)
+          (template_literal)
+          end: (heredoc_end))))))
