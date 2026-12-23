@@ -37,6 +37,7 @@ The demo is at https://nektro.github.io/forest/.
 | Python (3.14) | [languages/python](languages/python) | none |
 | Ruby | [languages/ruby](languages/ruby) | none |
 | Rust | [languages/rust](languages/rust) | none |
+| Scala (3, and most of 2) | [languages/scala](languages/scala) | none |
 | SCSS | [languages/scss](languages/scss) | none |
 | SQL | [languages/sql](languages/sql) | none |
 | Swift | [languages/swift](languages/swift) | none |

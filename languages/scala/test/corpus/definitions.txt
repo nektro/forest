@@ -1,0 +1,792 @@
+================================================================================
+Packages, imports and exports
+================================================================================
+
+package shop.cart
+
+import a.b.C
+import a.b.{C, D as E, F => G, H as _, given}
+import a.b.*
+import a.b._
+import a.b.given
+import a.b.{given Ord[Int], *}
+import a.b as c, d.e
+export cart.{add, remove}
+
+--------------------------------------------------------------------------------
+
+(compilation_unit
+  (package_clause
+    name: (package_identifier
+      (identifier)
+      (identifier)))
+  (import_declaration
+    path: (identifier)
+    path: (identifier)
+    path: (identifier))
+  (import_declaration
+    path: (identifier)
+    path: (identifier)
+    (namespace_selectors
+      (identifier)
+      (as_renamed_identifier
+        name: (identifier)
+        alias: (identifier))
+      (arrow_renamed_identifier
+        name: (identifier)
+        alias: (identifier))
+      (as_renamed_identifier
+        name: (identifier)
+        alias: (wildcard))
+      (given_selector)))
+  (import_declaration
+    path: (identifier)
+    path: (identifier)
+    (namespace_wildcard))
+  (import_declaration
+    path: (identifier)
+    path: (identifier)
+    (namespace_wildcard))
+  (import_declaration
+    path: (identifier)
+    path: (identifier)
+    (given_selector))
+  (import_declaration
+    path: (identifier)
+    path: (identifier)
+    (namespace_selectors
+      (given_selector
+        type: (generic_type
+          type: (type_identifier)
+          type_arguments: (type_arguments
+            (type_identifier))))
+      (namespace_wildcard)))
+  (import_declaration
+    path: (identifier)
+    path: (identifier)
+    alias: (identifier)
+    path: (identifier)
+    path: (identifier))
+  (export_declaration
+    path: (identifier)
+    (namespace_selectors
+      (identifier)
+      (identifier))))
+
+================================================================================
+Nested packages
+================================================================================
+
+package a:
+  def f = 1
+
+package b {
+  def g = 2
+}
+
+--------------------------------------------------------------------------------
+
+(compilation_unit
+  (package_clause
+    name: (package_identifier
+      (identifier))
+    body: (template_body
+      (function_definition
+        name: (identifier)
+        body: (integer_literal))))
+  (package_clause
+    name: (package_identifier
+      (identifier))
+    body: (template_body
+      (function_definition
+        name: (identifier)
+        body: (integer_literal)))))
+
+================================================================================
+Classes
+================================================================================
+
+class A
+class B(val x: Int, private var y: Int = 1, z: => String) extends A with C[Int](x), D
+final case class Point[+T <: Num : Ord](x: T, y: T)(using Ctx) derives Eq, Show
+class E private (xs: Int*) {
+  def this() = this(1)
+}
+class F
+  extends A
+  with C:
+  val a = 1
+
+--------------------------------------------------------------------------------
+
+(compilation_unit
+  (class_definition
+    name: (identifier))
+  (class_definition
+    name: (identifier)
+    class_parameters: (class_parameters
+      (class_parameter
+        name: (identifier)
+        type: (type_identifier))
+      (class_parameter
+        (modifiers
+          (access_modifier))
+        name: (identifier)
+        type: (type_identifier)
+        default_value: (integer_literal))
+      (class_parameter
+        name: (identifier)
+        type: (lazy_parameter_type
+          type: (type_identifier))))
+    extend: (extends_clause
+      type: (type_identifier)
+      type: (generic_type
+        type: (type_identifier)
+        type_arguments: (type_arguments
+          (type_identifier)))
+      arguments: (arguments
+        (identifier))
+      type: (type_identifier)))
+  (class_definition
+    (modifiers)
+    name: (identifier)
+    type_parameters: (type_parameters
+      (type_parameter
+        name: (identifier)
+        upper_bound: (type_identifier)
+        context_bound: (type_identifier)))
+    class_parameters: (class_parameters
+      (class_parameter
+        name: (identifier)
+        type: (type_identifier))
+      (class_parameter
+        name: (identifier)
+        type: (type_identifier)))
+    class_parameters: (class_parameters
+      (class_parameter
+        type: (type_identifier)))
+    derive: (derives_clause
+      type: (type_identifier)
+      type: (type_identifier)))
+  (class_definition
+    name: (identifier)
+    (access_modifier)
+    class_parameters: (class_parameters
+      (class_parameter
+        name: (identifier)
+        type: (repeated_parameter_type
+          type: (type_identifier))))
+    body: (template_body
+      (function_definition
+        name: (this)
+        parameters: (parameters)
+        body: (call_expression
+          function: (this)
+          arguments: (arguments
+            (integer_literal))))))
+  (class_definition
+    name: (identifier)
+    extend: (extends_clause
+      type: (type_identifier)
+      type: (type_identifier))
+    body: (template_body
+      (val_definition
+        pattern: (identifier)
+        value: (integer_literal)))))
+
+================================================================================
+Traits, objects and enums
+================================================================================
+
+sealed trait Shape { self: Drawable =>
+  def area: Double
+}
+
+trait T:
+  this: U =>
+  type Elem
+
+object Main extends App
+case object Nil
+
+package object util {
+  val x = 1
+}
+
+enum Color(val rgb: Int):
+  case Red extends Color(1)
+  case Green, Blue
+  case Mix(a: Int)
+
+enum Option[+T] {
+  case Some(x: T)
+  case None
+}
+
+--------------------------------------------------------------------------------
+
+(compilation_unit
+  (trait_definition
+    (modifiers)
+    name: (identifier)
+    body: (template_body
+      (self_type
+        (identifier)
+        type: (type_identifier))
+      (function_declaration
+        name: (identifier)
+        return_type: (type_identifier))))
+  (trait_definition
+    name: (identifier)
+    body: (template_body
+      (self_type
+        (this)
+        type: (type_identifier))
+      (type_definition
+        name: (identifier))))
+  (object_definition
+    name: (identifier)
+    extend: (extends_clause
+      type: (type_identifier)))
+  (object_definition
+    name: (identifier))
+  (package_object
+    name: (identifier)
+    body: (template_body
+      (val_definition
+        pattern: (identifier)
+        value: (integer_literal))))
+  (enum_definition
+    name: (identifier)
+    class_parameters: (class_parameters
+      (class_parameter
+        name: (identifier)
+        type: (type_identifier)))
+    body: (template_body
+      (enum_case_definitions
+        (enum_case
+          name: (identifier)
+          extend: (extends_clause
+            type: (type_identifier)
+            arguments: (arguments
+              (integer_literal)))))
+      (enum_case_definitions
+        (enum_case
+          name: (identifier))
+        (enum_case
+          name: (identifier)))
+      (enum_case_definitions
+        (enum_case
+          name: (identifier)
+          class_parameters: (class_parameters
+            (class_parameter
+              name: (identifier)
+              type: (type_identifier)))))))
+  (enum_definition
+    name: (identifier)
+    type_parameters: (type_parameters
+      (type_parameter
+        name: (identifier)))
+    body: (template_body
+      (enum_case_definitions
+        (enum_case
+          name: (identifier)
+          class_parameters: (class_parameters
+            (class_parameter
+              name: (identifier)
+              type: (type_identifier)))))
+      (enum_case_definitions
+        (enum_case
+          name: (identifier))))))
+
+================================================================================
+Functions
+================================================================================
+
+def f = 1
+def g(): Unit = ()
+def h[A, B >: A](a: A, b: B*)(implicit c: C): (A, B) = (a, b)
+def i(x: Int)(using Ctx, Ord[Int]): Int
+def j(x: Int)
+     (y: Int)
+    : Int
+  = x + y
+def +(that: A): A = that
+def unary_! : Boolean = false
+def k() { run() }
+def l: Int = macro impl
+inline transparent def m(inline x: Int) = x
+
+--------------------------------------------------------------------------------
+
+(compilation_unit
+  (function_definition
+    name: (identifier)
+    body: (integer_literal))
+  (function_definition
+    name: (identifier)
+    parameters: (parameters)
+    return_type: (type_identifier)
+    body: (unit))
+  (function_definition
+    name: (identifier)
+    type_parameters: (type_parameters
+      (type_parameter
+        name: (identifier))
+      (type_parameter
+        name: (identifier)
+        lower_bound: (type_identifier)))
+    parameters: (parameters
+      (parameter
+        name: (identifier)
+        type: (type_identifier))
+      (parameter
+        name: (identifier)
+        type: (repeated_parameter_type
+          type: (type_identifier))))
+    parameters: (parameters
+      (parameter
+        name: (identifier)
+        type: (type_identifier)))
+    return_type: (tuple_type
+      (type_identifier)
+      (type_identifier))
+    body: (tuple_expression
+      (identifier)
+      (identifier)))
+  (function_declaration
+    name: (identifier)
+    parameters: (parameters
+      (parameter
+        name: (identifier)
+        type: (type_identifier)))
+    parameters: (parameters
+      (parameter
+        type: (type_identifier))
+      (parameter
+        type: (generic_type
+          type: (type_identifier)
+          type_arguments: (type_arguments
+            (type_identifier)))))
+    return_type: (type_identifier))
+  (function_definition
+    name: (identifier)
+    parameters: (parameters
+      (parameter
+        name: (identifier)
+        type: (type_identifier)))
+    parameters: (parameters
+      (parameter
+        name: (identifier)
+        type: (type_identifier)))
+    return_type: (type_identifier)
+    body: (infix_expression
+      left: (identifier)
+      operator: (operator_identifier)
+      right: (identifier)))
+  (function_definition
+    name: (operator_identifier)
+    parameters: (parameters
+      (parameter
+        name: (identifier)
+        type: (type_identifier)))
+    return_type: (type_identifier)
+    body: (identifier))
+  (function_definition
+    name: (identifier)
+    return_type: (type_identifier)
+    body: (boolean_literal))
+  (function_definition
+    name: (identifier)
+    parameters: (parameters)
+    body: (block
+      (call_expression
+        function: (identifier)
+        arguments: (arguments))))
+  (function_definition
+    name: (identifier)
+    return_type: (type_identifier)
+    body: (identifier))
+  (function_definition
+    (modifiers)
+    name: (identifier)
+    parameters: (parameters
+      (parameter
+        (modifiers)
+        name: (identifier)
+        type: (type_identifier)))
+    body: (identifier)))
+
+================================================================================
+Values and variables
+================================================================================
+
+val a: Int = 1
+val (b, c) = pair
+val d, e: String
+lazy val Some(x) = opt
+private[this] var g = 1
+var h: Int = _
+val i =
+  val j = 1
+  j + 1
+val k: Int => String =
+  case 1 => "a"
+  case _ => "b"
+
+--------------------------------------------------------------------------------
+
+(compilation_unit
+  (val_definition
+    pattern: (identifier)
+    type: (type_identifier)
+    value: (integer_literal))
+  (val_definition
+    pattern: (tuple_pattern
+      (identifier)
+      (identifier))
+    value: (identifier))
+  (val_declaration
+    pattern: (identifier)
+    pattern: (identifier)
+    type: (type_identifier))
+  (val_definition
+    (modifiers)
+    pattern: (case_class_pattern
+      type: (type_identifier)
+      pattern: (identifier))
+    value: (identifier))
+  (var_definition
+    (modifiers
+      (access_modifier
+        qualifier: (this)))
+    pattern: (identifier)
+    value: (integer_literal))
+  (var_definition
+    pattern: (identifier)
+    type: (type_identifier)
+    value: (wildcard))
+  (val_definition
+    pattern: (identifier)
+    value: (indented_block
+      (val_definition
+        pattern: (identifier)
+        value: (integer_literal))
+      (infix_expression
+        left: (identifier)
+        operator: (operator_identifier)
+        right: (integer_literal))))
+  (val_definition
+    pattern: (identifier)
+    type: (function_type
+      parameter_types: (type_identifier)
+      return_type: (type_identifier))
+    value: (case_block
+      (case_clause
+        pattern: (integer_literal)
+        body: (string))
+      (case_clause
+        pattern: (wildcard)
+        body: (string)))))
+
+================================================================================
+Types
+================================================================================
+
+type A = Int
+type B[+X, F[_]] <: C
+opaque type D >: E <: F = G
+infix type or[X, Y] = Either[X, Y]
+type H =
+  Map[Int, String]
+
+--------------------------------------------------------------------------------
+
+(compilation_unit
+  (type_definition
+    name: (identifier)
+    type: (type_identifier))
+  (type_definition
+    name: (identifier)
+    type_parameters: (type_parameters
+      (type_parameter
+        name: (identifier))
+      (type_parameter
+        name: (identifier)
+        type_parameters: (type_parameters
+          (type_parameter
+            name: (wildcard)))))
+    upper_bound: (type_identifier))
+  (type_definition
+    (modifiers)
+    name: (identifier)
+    lower_bound: (type_identifier)
+    upper_bound: (type_identifier)
+    type: (type_identifier))
+  (type_definition
+    (modifiers)
+    name: (identifier)
+    type_parameters: (type_parameters
+      (type_parameter
+        name: (identifier))
+      (type_parameter
+        name: (identifier)))
+    type: (generic_type
+      type: (type_identifier)
+      type_arguments: (type_arguments
+        (type_identifier)
+        (type_identifier))))
+  (type_definition
+    name: (identifier)
+    type: (generic_type
+      type: (type_identifier)
+      type_arguments: (type_arguments
+        (type_identifier)
+        (type_identifier)))))
+
+================================================================================
+Givens
+================================================================================
+
+given Ord[Int] = intOrd
+given intOrd: Ord[Int] with
+  def compare(x: Int, y: Int) = 0
+given listOrd[T](using Ord[T]): Ord[List[T]] with {}
+given [T: Ord] => Ord[List[T]]:
+  def compare(x: List[T], y: List[T]) = 0
+given Ctx()
+
+--------------------------------------------------------------------------------
+
+(compilation_unit
+  (given_definition
+    return_type: (generic_type
+      type: (type_identifier)
+      type_arguments: (type_arguments
+        (type_identifier)))
+    body: (identifier))
+  (given_definition
+    name: (identifier)
+    return_type: (generic_type
+      type: (type_identifier)
+      type_arguments: (type_arguments
+        (type_identifier)))
+    body: (template_body
+      (function_definition
+        name: (identifier)
+        parameters: (parameters
+          (parameter
+            name: (identifier)
+            type: (type_identifier))
+          (parameter
+            name: (identifier)
+            type: (type_identifier)))
+        body: (integer_literal))))
+  (given_definition
+    name: (identifier)
+    type_parameters: (type_parameters
+      (type_parameter
+        name: (identifier)))
+    parameters: (parameters
+      (generic_type
+        type: (type_identifier)
+        type_arguments: (type_arguments
+          (type_identifier))))
+    return_type: (generic_type
+      type: (type_identifier)
+      type_arguments: (type_arguments
+        (generic_type
+          type: (type_identifier)
+          type_arguments: (type_arguments
+            (type_identifier)))))
+    body: (template_body))
+  (given_definition
+    return_type: (function_type
+      type_parameters: (type_parameters
+        (type_parameter
+          name: (identifier)
+          context_bound: (type_identifier)))
+      return_type: (generic_type
+        type: (type_identifier)
+        type_arguments: (type_arguments
+          (generic_type
+            type: (type_identifier)
+            type_arguments: (type_arguments
+              (type_identifier))))))
+    body: (template_body
+      (function_definition
+        name: (identifier)
+        parameters: (parameters
+          (parameter
+            name: (identifier)
+            type: (generic_type
+              type: (type_identifier)
+              type_arguments: (type_arguments
+                (type_identifier))))
+          (parameter
+            name: (identifier)
+            type: (generic_type
+              type: (type_identifier)
+              type_arguments: (type_arguments
+                (type_identifier)))))
+        body: (integer_literal))))
+  (given_definition
+    return_type: (type_identifier)
+    arguments: (arguments)))
+
+================================================================================
+Extensions
+================================================================================
+
+extension (s: String) def shout = s.toUpperCase
+extension [T](xs: List[T])(using Ord[T])
+  def largest = xs.max
+  def smallest = xs.min
+extension (x: Int) {
+  def double = x * 2
+}
+
+--------------------------------------------------------------------------------
+
+(compilation_unit
+  (extension_definition
+    parameters: (parameters
+      (parameter
+        name: (identifier)
+        type: (type_identifier)))
+    body: (function_definition
+      name: (identifier)
+      body: (field_expression
+        value: (identifier)
+        field: (identifier))))
+  (extension_definition
+    type_parameters: (type_parameters
+      (type_parameter
+        name: (identifier)))
+    parameters: (parameters
+      (parameter
+        name: (identifier)
+        type: (generic_type
+          type: (type_identifier)
+          type_arguments: (type_arguments
+            (type_identifier)))))
+    parameters: (parameters
+      (parameter
+        type: (generic_type
+          type: (type_identifier)
+          type_arguments: (type_arguments
+            (type_identifier)))))
+    body: (template_body
+      (function_definition
+        name: (identifier)
+        body: (field_expression
+          value: (identifier)
+          field: (identifier)))
+      (function_definition
+        name: (identifier)
+        body: (field_expression
+          value: (identifier)
+          field: (identifier)))))
+  (extension_definition
+    parameters: (parameters
+      (parameter
+        name: (identifier)
+        type: (type_identifier)))
+    body: (template_body
+      (function_definition
+        name: (identifier)
+        body: (infix_expression
+          left: (identifier)
+          operator: (operator_identifier)
+          right: (integer_literal))))))
+
+================================================================================
+Annotations and modifiers
+================================================================================
+
+@main def run() = ()
+@tailrec
+private def loop(n: Int): Int = loop(n - 1)
+@deprecated("use b", since = "1.0") @volatile var a = 1
+protected[pkg] abstract override final def f = 1
+open class A
+val open = 1
+
+--------------------------------------------------------------------------------
+
+(compilation_unit
+  (function_definition
+    (modifiers
+      (annotation
+        name: (type_identifier)))
+    name: (identifier)
+    parameters: (parameters)
+    body: (unit))
+  (function_definition
+    (modifiers
+      (annotation
+        name: (type_identifier))
+      (access_modifier))
+    name: (identifier)
+    parameters: (parameters
+      (parameter
+        name: (identifier)
+        type: (type_identifier)))
+    return_type: (type_identifier)
+    body: (call_expression
+      function: (identifier)
+      arguments: (arguments
+        (infix_expression
+          left: (identifier)
+          operator: (operator_identifier)
+          right: (integer_literal)))))
+  (var_definition
+    (modifiers
+      (annotation
+        name: (type_identifier)
+        arguments: (arguments
+          (string)
+          (assignment_expression
+            left: (identifier)
+            right: (string))))
+      (annotation
+        name: (type_identifier)))
+    pattern: (identifier)
+    value: (integer_literal))
+  (function_definition
+    (modifiers
+      (access_modifier
+        qualifier: (identifier)))
+    name: (identifier)
+    body: (integer_literal))
+  (class_definition
+    (modifiers)
+    name: (identifier))
+  (val_definition
+    pattern: (identifier)
+    value: (integer_literal)))
+
+================================================================================
+End markers
+================================================================================
+
+class A:
+  def f =
+    1
+  end f
+end A
+
+--------------------------------------------------------------------------------
+
+(compilation_unit
+  (class_definition
+    name: (identifier)
+    body: (template_body
+      (function_definition
+        name: (identifier)
+        body: (indented_block
+          (integer_literal)))
+      (end_marker
+        name: (identifier))))
+  (end_marker
+    name: (identifier)))

@@ -1,0 +1,312 @@
+================================================================================
+Statements end at a line break
+================================================================================
+
+val a = 1
+val b = 2; val c = 3
+
+f
+(1)
+
+--------------------------------------------------------------------------------
+
+(compilation_unit
+  (val_definition
+    pattern: (identifier)
+    value: (integer_literal))
+  (val_definition
+    pattern: (identifier)
+    value: (integer_literal))
+  (val_definition
+    pattern: (identifier)
+    value: (integer_literal))
+  (identifier)
+  (parenthesized_expression
+    (integer_literal)))
+
+================================================================================
+A line break after an operator or a comma does not count
+================================================================================
+
+val a = 1 +
+  2
+f(
+  1,
+  2,
+)
+val b =
+  c
+
+--------------------------------------------------------------------------------
+
+(compilation_unit
+  (val_definition
+    pattern: (identifier)
+    value: (infix_expression
+      left: (integer_literal)
+      operator: (operator_identifier)
+      right: (integer_literal)))
+  (call_expression
+    function: (identifier)
+    arguments: (arguments
+      (integer_literal)
+      (integer_literal)))
+  (val_definition
+    pattern: (identifier)
+    value: (indented_block
+      (identifier))))
+
+================================================================================
+Nested indentation
+================================================================================
+
+def f(x: Int) =
+  if x > 0 then
+    while a do
+      b
+    c
+  else
+    d
+  e
+def g = 1
+
+--------------------------------------------------------------------------------
+
+(compilation_unit
+  (function_definition
+    name: (identifier)
+    parameters: (parameters
+      (parameter
+        name: (identifier)
+        type: (type_identifier)))
+    body: (indented_block
+      (if_expression
+        condition: (infix_expression
+          left: (identifier)
+          operator: (operator_identifier)
+          right: (integer_literal))
+        consequence: (indented_block
+          (while_expression
+            condition: (identifier)
+            body: (indented_block
+              (identifier)))
+          (identifier))
+        alternative: (indented_block
+          (identifier)))
+      (identifier)))
+  (function_definition
+    name: (identifier)
+    body: (integer_literal)))
+
+================================================================================
+Comments with another indentation
+================================================================================
+
+def f =
+  a
+// b
+  c
+      // d
+  /*
+e
+*/
+  g
+
+--------------------------------------------------------------------------------
+
+(compilation_unit
+  (function_definition
+    name: (identifier)
+    body: (indented_block
+      (identifier)
+      (comment)
+      (identifier)
+      (comment)
+      (block_comment)
+      (identifier))))
+
+================================================================================
+Tabs and blank lines
+================================================================================
+
+def f =
+	a
+
+	b
+	if c then
+		d
+
+	e
+
+--------------------------------------------------------------------------------
+
+(compilation_unit
+  (function_definition
+    name: (identifier)
+    body: (indented_block
+      (identifier)
+      (identifier)
+      (if_expression
+        condition: (identifier)
+        consequence: (indented_block
+          (identifier)))
+      (identifier))))
+
+================================================================================
+Dedented cases
+================================================================================
+
+a match
+case 1 =>
+  b
+case 2 => c
+d
+
+--------------------------------------------------------------------------------
+
+(compilation_unit
+  (match_expression
+    value: (identifier)
+    body: (case_block
+      (case_clause
+        pattern: (integer_literal)
+        body: (indented_block
+          (identifier)))
+      (case_clause
+        pattern: (integer_literal)
+        body: (identifier))))
+  (identifier))
+
+================================================================================
+Indentation is free in braces
+================================================================================
+
+class A {
+  def f = {
+        a
+    b
+  }
+def g = 1
+}
+
+--------------------------------------------------------------------------------
+
+(compilation_unit
+  (class_definition
+    name: (identifier)
+    body: (template_body
+      (function_definition
+        name: (identifier)
+        body: (block
+          (identifier)
+          (identifier)))
+      (function_definition
+        name: (identifier)
+        body: (integer_literal)))))
+
+================================================================================
+Parameters and their arguments on the next line
+================================================================================
+
+class A(a: Int)
+  (using b: Int)
+def f(a: Int)
+  (b: Int) = a
+
+--------------------------------------------------------------------------------
+
+(compilation_unit
+  (class_definition
+    name: (identifier)
+    class_parameters: (class_parameters
+      (class_parameter
+        name: (identifier)
+        type: (type_identifier)))
+    class_parameters: (class_parameters
+      (class_parameter
+        name: (identifier)
+        type: (type_identifier))))
+  (function_definition
+    name: (identifier)
+    parameters: (parameters
+      (parameter
+        name: (identifier)
+        type: (type_identifier)))
+    parameters: (parameters
+      (parameter
+        name: (identifier)
+        type: (type_identifier)))
+    body: (identifier)))
+
+================================================================================
+A value alone on a line is not an operator
+================================================================================
+
+def f = {
+  a
+  ???
+}
+
+--------------------------------------------------------------------------------
+
+(compilation_unit
+  (function_definition
+    name: (identifier)
+    body: (block
+      (identifier)
+      (operator_identifier))))
+
+================================================================================
+Windows line breaks
+================================================================================
+
+def f =
+  a
+  b
+def g = 1
+
+--------------------------------------------------------------------------------
+
+(compilation_unit
+  (function_definition
+    name: (identifier)
+    body: (indented_block
+      (identifier)
+      (identifier)))
+  (function_definition
+    name: (identifier)
+    body: (integer_literal)))
+
+================================================================================
+`then` and `else` on lines of their own
+================================================================================
+
+def f =
+  if a
+    then b
+    else c
+def g =
+  if a then
+    if b then c
+  else d
+
+--------------------------------------------------------------------------------
+
+(compilation_unit
+  (function_definition
+    name: (identifier)
+    body: (indented_block
+      (if_expression
+        condition: (identifier)
+        consequence: (identifier)
+        alternative: (identifier))))
+  (function_definition
+    name: (identifier)
+    body: (indented_block
+      (if_expression
+        condition: (identifier)
+        consequence: (indented_block
+          (if_expression
+            condition: (identifier)
+            consequence: (identifier)))
+        alternative: (identifier)))))

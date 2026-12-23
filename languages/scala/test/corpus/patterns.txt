@@ -1,0 +1,150 @@
+================================================================================
+Patterns
+================================================================================
+
+a match {
+  case x => 1
+  case `x` => 1
+  case A => 1
+  case a.B => 1
+  case A(x, _) => 1
+  case a.B[Int](x) => 1
+  case (x, y) => 1
+  case x @ A(_) => 1
+  case x :: xs => 1
+  case List(x, xs*) => 1
+  case List(x, xs @ _*) => 1
+  case _: A | _: B => 1
+  case x: List[Int] => 1
+  case x: A & B => 1
+  case -1 | "a" | 'c' | null | true => 1
+  case A(name = x) => 1
+  case given Ctx => 1
+  case s"a $b" => 1
+}
+
+--------------------------------------------------------------------------------
+
+(compilation_unit
+  (match_expression
+    value: (identifier)
+    body: (case_block
+      (case_clause
+        pattern: (identifier)
+        body: (integer_literal))
+      (case_clause
+        pattern: (identifier)
+        body: (integer_literal))
+      (case_clause
+        pattern: (identifier)
+        body: (integer_literal))
+      (case_clause
+        pattern: (stable_identifier
+          (identifier)
+          (identifier))
+        body: (integer_literal))
+      (case_clause
+        pattern: (case_class_pattern
+          type: (type_identifier)
+          pattern: (identifier)
+          pattern: (wildcard))
+        body: (integer_literal))
+      (case_clause
+        pattern: (case_class_pattern
+          type: (generic_type
+            type: (stable_type_identifier
+              (identifier)
+              name: (type_identifier))
+            type_arguments: (type_arguments
+              (type_identifier)))
+          pattern: (identifier))
+        body: (integer_literal))
+      (case_clause
+        pattern: (tuple_pattern
+          (identifier)
+          (identifier))
+        body: (integer_literal))
+      (case_clause
+        pattern: (capture_pattern
+          name: (identifier)
+          pattern: (case_class_pattern
+            type: (type_identifier)
+            pattern: (wildcard)))
+        body: (integer_literal))
+      (case_clause
+        pattern: (infix_pattern
+          left: (identifier)
+          operator: (operator_identifier)
+          right: (identifier))
+        body: (integer_literal))
+      (case_clause
+        pattern: (case_class_pattern
+          type: (type_identifier)
+          pattern: (identifier)
+          pattern: (repeat_pattern
+            (identifier)))
+        body: (integer_literal))
+      (case_clause
+        pattern: (case_class_pattern
+          type: (type_identifier)
+          pattern: (identifier)
+          pattern: (capture_pattern
+            name: (identifier)
+            pattern: (repeat_pattern
+              (wildcard))))
+        body: (integer_literal))
+      (case_clause
+        pattern: (alternative_pattern
+          (typed_pattern
+            pattern: (wildcard)
+            type: (type_identifier))
+          (typed_pattern
+            pattern: (wildcard)
+            type: (type_identifier)))
+        body: (integer_literal))
+      (case_clause
+        pattern: (typed_pattern
+          pattern: (identifier)
+          type: (generic_type
+            type: (type_identifier)
+            type_arguments: (type_arguments
+              (type_identifier))))
+        body: (integer_literal))
+      (case_clause
+        pattern: (typed_pattern
+          pattern: (identifier)
+          type: (infix_type
+            left: (type_identifier)
+            operator: (operator_identifier)
+            right: (type_identifier)))
+        body: (integer_literal))
+      (case_clause
+        pattern: (alternative_pattern
+          (alternative_pattern
+            (alternative_pattern
+              (alternative_pattern
+                (negative_literal
+                  (integer_literal))
+                (string))
+              (character_literal))
+            (null_literal))
+          (boolean_literal))
+        body: (integer_literal))
+      (case_clause
+        pattern: (case_class_pattern
+          type: (type_identifier)
+          pattern: (named_pattern
+            name: (identifier)
+            pattern: (identifier)))
+        body: (integer_literal))
+      (case_clause
+        pattern: (given_pattern
+          type: (type_identifier))
+        body: (integer_literal))
+      (case_clause
+        pattern: (interpolated_string_expression
+          interpolator: (identifier)
+          (interpolated_string
+            (interpolation
+              (identifier))))
+        body: (integer_literal)))))

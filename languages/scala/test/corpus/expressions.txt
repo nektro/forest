@@ -1,0 +1,824 @@
+================================================================================
+Calls and selections
+================================================================================
+
+f(1, b = 2)
+a.b.c(1)(2)
+f[Int](x)
+xs.map { x => x + 1 }
+xs.foreach { case (a, b) => a }
+f(xs*)
+f(1 :: xs*)
+f(xs: _*)
+f(using ctx)
+new A
+new B[Int](1) with C { def f = 1 }
+new:
+  def f = 1
+foo _
+
+--------------------------------------------------------------------------------
+
+(compilation_unit
+  (call_expression
+    function: (identifier)
+    arguments: (arguments
+      (integer_literal)
+      (assignment_expression
+        left: (identifier)
+        right: (integer_literal))))
+  (call_expression
+    function: (call_expression
+      function: (field_expression
+        value: (field_expression
+          value: (identifier)
+          field: (identifier))
+        field: (identifier))
+      arguments: (arguments
+        (integer_literal)))
+    arguments: (arguments
+      (integer_literal)))
+  (call_expression
+    function: (generic_function
+      function: (identifier)
+      type_arguments: (type_arguments
+        (type_identifier)))
+    arguments: (arguments
+      (identifier)))
+  (call_expression
+    function: (field_expression
+      value: (identifier)
+      field: (identifier))
+    arguments: (block
+      (lambda_expression
+        parameters: (identifier)
+        body: (infix_expression
+          left: (identifier)
+          operator: (operator_identifier)
+          right: (integer_literal)))))
+  (call_expression
+    function: (field_expression
+      value: (identifier)
+      field: (identifier))
+    arguments: (case_block
+      (case_clause
+        pattern: (tuple_pattern
+          (identifier)
+          (identifier))
+        body: (identifier))))
+  (call_expression
+    function: (identifier)
+    arguments: (arguments
+      (spread_argument
+        (identifier))))
+  (call_expression
+    function: (identifier)
+    arguments: (arguments
+      (infix_expression
+        left: (integer_literal)
+        operator: (operator_identifier)
+        right: (spread_argument
+          (identifier)))))
+  (call_expression
+    function: (identifier)
+    arguments: (arguments
+      (ascription_expression
+        expression: (identifier)
+        type: (repeated_parameter_type
+          (wildcard_type)))))
+  (call_expression
+    function: (identifier)
+    arguments: (arguments
+      (identifier)))
+  (instance_expression
+    type: (type_identifier))
+  (instance_expression
+    type: (generic_type
+      type: (type_identifier)
+      type_arguments: (type_arguments
+        (type_identifier)))
+    arguments: (arguments
+      (integer_literal))
+    type: (type_identifier)
+    body: (template_body
+      (function_definition
+        name: (identifier)
+        body: (integer_literal))))
+  (instance_expression
+    body: (template_body
+      (function_definition
+        name: (identifier)
+        body: (integer_literal))))
+  (eta_expansion
+    function: (identifier)))
+
+================================================================================
+Operators and precedence
+================================================================================
+
+a + b * c
+a :: b :: c
+a || b && c == d
+a max b
+!a && -b
+a += b * 2
+a = b
+xs sorted
+a -> b
+
+--------------------------------------------------------------------------------
+
+(compilation_unit
+  (infix_expression
+    left: (identifier)
+    operator: (operator_identifier)
+    right: (infix_expression
+      left: (identifier)
+      operator: (operator_identifier)
+      right: (identifier)))
+  (infix_expression
+    left: (identifier)
+    operator: (operator_identifier)
+    right: (infix_expression
+      left: (identifier)
+      operator: (operator_identifier)
+      right: (identifier)))
+  (infix_expression
+    left: (identifier)
+    operator: (operator_identifier)
+    right: (infix_expression
+      left: (identifier)
+      operator: (operator_identifier)
+      right: (infix_expression
+        left: (identifier)
+        operator: (operator_identifier)
+        right: (identifier))))
+  (infix_expression
+    left: (identifier)
+    operator: (identifier)
+    right: (identifier))
+  (infix_expression
+    left: (prefix_expression
+      operator: (operator_identifier)
+      operand: (identifier))
+    operator: (operator_identifier)
+    right: (prefix_expression
+      operator: (operator_identifier)
+      operand: (identifier)))
+  (infix_expression
+    left: (identifier)
+    operator: (operator_identifier)
+    right: (infix_expression
+      left: (identifier)
+      operator: (operator_identifier)
+      right: (integer_literal)))
+  (assignment_expression
+    left: (identifier)
+    right: (identifier))
+  (postfix_expression
+    operand: (identifier)
+    operator: (identifier))
+  (infix_expression
+    left: (identifier)
+    operator: (operator_identifier)
+    right: (identifier)))
+
+================================================================================
+Operators and selections on the next line
+================================================================================
+
+val a = b
+  .map(f)
+  .filter(g)
+val c = x
+  || y
+  && z
+
+--------------------------------------------------------------------------------
+
+(compilation_unit
+  (val_definition
+    pattern: (identifier)
+    value: (call_expression
+      function: (field_expression
+        value: (call_expression
+          function: (field_expression
+            value: (identifier)
+            field: (identifier))
+          arguments: (arguments
+            (identifier)))
+        field: (identifier))
+      arguments: (arguments
+        (identifier))))
+  (val_definition
+    pattern: (identifier)
+    value: (infix_expression
+      left: (infix_expression
+        left: (identifier)
+        operator: (operator_identifier)
+        right: (identifier))
+      operator: (operator_identifier)
+      right: (identifier))))
+
+================================================================================
+Lambdas
+================================================================================
+
+x => x
+(x, y) => x + y
+(x: Int, y: Int) => x
+_ + 1
+(using c: Ctx) => c
+c ?=> c
+[T] => (x: T) => x
+{ x: Int => x }
+xs.map { x: Int =>
+  a
+  b
+}
+{ implicit c => c }
+{ x => }
+x ⇒ x
+
+--------------------------------------------------------------------------------
+
+(compilation_unit
+  (lambda_expression
+    parameters: (identifier)
+    body: (identifier))
+  (lambda_expression
+    parameters: (bindings
+      (binding
+        name: (identifier))
+      (binding
+        name: (identifier)))
+    body: (infix_expression
+      left: (identifier)
+      operator: (operator_identifier)
+      right: (identifier)))
+  (lambda_expression
+    parameters: (bindings
+      (binding
+        name: (identifier)
+        type: (type_identifier))
+      (binding
+        name: (identifier)
+        type: (type_identifier)))
+    body: (identifier))
+  (infix_expression
+    left: (wildcard)
+    operator: (operator_identifier)
+    right: (integer_literal))
+  (lambda_expression
+    parameters: (bindings
+      (binding
+        name: (identifier)
+        type: (type_identifier)))
+    body: (identifier))
+  (lambda_expression
+    parameters: (identifier)
+    body: (identifier))
+  (lambda_expression
+    type_parameters: (type_parameters
+      (type_parameter
+        name: (identifier)))
+    body: (lambda_expression
+      parameters: (bindings
+        (binding
+          name: (identifier)
+          type: (type_identifier)))
+      body: (identifier)))
+  (block
+    (lambda_expression
+      parameters: (binding
+        name: (identifier)
+        type: (type_identifier))
+      body: (identifier)))
+  (call_expression
+    function: (field_expression
+      value: (identifier)
+      field: (identifier))
+    arguments: (block
+      (lambda_expression
+        parameters: (binding
+          name: (identifier)
+          type: (type_identifier))
+        body: (indented_block
+          (identifier)
+          (identifier)))))
+  (block
+    (lambda_expression
+      parameters: (binding
+        name: (identifier))
+      body: (identifier)))
+  (block
+    (lambda_expression
+      parameters: (identifier)))
+  (lambda_expression
+    parameters: (identifier)
+    body: (identifier)))
+
+================================================================================
+If expressions
+================================================================================
+
+if (a) b else c
+if a then b else c
+if a then
+  b
+else if c then
+  d
+else
+  e
+if (a) {
+  b
+} else {
+  c
+}
+if (a) b
+else c
+if (a) && b then c
+if x > 0
+then y
+
+--------------------------------------------------------------------------------
+
+(compilation_unit
+  (if_expression
+    condition: (parenthesized_expression
+      (identifier))
+    consequence: (identifier)
+    alternative: (identifier))
+  (if_expression
+    condition: (identifier)
+    consequence: (identifier)
+    alternative: (identifier))
+  (if_expression
+    condition: (identifier)
+    consequence: (indented_block
+      (identifier))
+    alternative: (if_expression
+      condition: (identifier)
+      consequence: (indented_block
+        (identifier))
+      alternative: (indented_block
+        (identifier))))
+  (if_expression
+    condition: (parenthesized_expression
+      (identifier))
+    consequence: (block
+      (identifier))
+    alternative: (block
+      (identifier)))
+  (if_expression
+    condition: (parenthesized_expression
+      (identifier))
+    consequence: (identifier)
+    alternative: (identifier))
+  (if_expression
+    condition: (infix_expression
+      left: (parenthesized_expression
+        (identifier))
+      operator: (operator_identifier)
+      right: (identifier))
+    consequence: (identifier))
+  (if_expression
+    condition: (infix_expression
+      left: (identifier)
+      operator: (operator_identifier)
+      right: (integer_literal))
+    consequence: (identifier)))
+
+================================================================================
+Loops
+================================================================================
+
+while (a) b
+while a do
+  b
+do { a } while (b)
+while (a) do { b }
+do { a }
+while (b)
+for (x <- xs) f(x)
+for (x <- xs; y <- ys if x < y; z = x) yield z
+for {
+  x <- xs
+  if x > 1
+  y = x
+} yield y
+for x <- xs do f(x)
+for
+  x <- xs
+  case Some(y) <- ys
+yield y
+
+--------------------------------------------------------------------------------
+
+(compilation_unit
+  (while_expression
+    condition: (parenthesized_expression
+      (identifier))
+    body: (identifier))
+  (while_expression
+    condition: (identifier)
+    body: (indented_block
+      (identifier)))
+  (do_while_expression
+    body: (block
+      (identifier))
+    condition: (parenthesized_expression
+      (identifier)))
+  (while_expression
+    condition: (parenthesized_expression
+      (identifier))
+    body: (block
+      (identifier)))
+  (do_while_expression
+    body: (block
+      (identifier))
+    condition: (parenthesized_expression
+      (identifier)))
+  (for_expression
+    enumerators: (enumerators
+      (generator
+        pattern: (identifier)
+        value: (identifier)))
+    body: (call_expression
+      function: (identifier)
+      arguments: (arguments
+        (identifier))))
+  (for_expression
+    enumerators: (enumerators
+      (generator
+        pattern: (identifier)
+        value: (identifier))
+      (generator
+        pattern: (identifier)
+        value: (identifier))
+      (guard
+        condition: (infix_expression
+          left: (identifier)
+          operator: (operator_identifier)
+          right: (identifier)))
+      (enumerator_binding
+        pattern: (identifier)
+        value: (identifier)))
+    body: (identifier))
+  (for_expression
+    enumerators: (enumerators
+      (generator
+        pattern: (identifier)
+        value: (identifier))
+      (guard
+        condition: (infix_expression
+          left: (identifier)
+          operator: (operator_identifier)
+          right: (integer_literal)))
+      (enumerator_binding
+        pattern: (identifier)
+        value: (identifier)))
+    body: (identifier))
+  (for_expression
+    enumerators: (enumerators
+      (generator
+        pattern: (identifier)
+        value: (identifier)))
+    body: (call_expression
+      function: (identifier)
+      arguments: (arguments
+        (identifier))))
+  (for_expression
+    enumerators: (enumerators
+      (generator
+        pattern: (identifier)
+        value: (identifier))
+      (generator
+        pattern: (case_class_pattern
+          type: (type_identifier)
+          pattern: (identifier))
+        value: (identifier)))
+    body: (identifier)))
+
+================================================================================
+Match expressions
+================================================================================
+
+a match {
+  case 1 => b; c
+  case 2 =>
+    d
+    e
+  case _ =>
+}
+a match
+  case 1 | 2 => b
+  case x if x > 3 => c
+  case x: Int => d
+a.match
+  case b => c
+inline a match
+  case b => c
+xs.map(f) match { case a => b case c => d }
+
+--------------------------------------------------------------------------------
+
+(compilation_unit
+  (match_expression
+    value: (identifier)
+    body: (case_block
+      (case_clause
+        pattern: (integer_literal)
+        body: (identifier)
+        body: (identifier))
+      (case_clause
+        pattern: (integer_literal)
+        body: (indented_block
+          (identifier)
+          (identifier)))
+      (case_clause
+        pattern: (wildcard))))
+  (match_expression
+    value: (identifier)
+    body: (case_block
+      (case_clause
+        pattern: (alternative_pattern
+          (integer_literal)
+          (integer_literal))
+        body: (identifier))
+      (case_clause
+        pattern: (identifier)
+        (guard
+          condition: (infix_expression
+            left: (identifier)
+            operator: (operator_identifier)
+            right: (integer_literal)))
+        body: (identifier))
+      (case_clause
+        pattern: (typed_pattern
+          pattern: (identifier)
+          type: (type_identifier))
+        body: (identifier))))
+  (match_expression
+    value: (identifier)
+    body: (case_block
+      (case_clause
+        pattern: (identifier)
+        body: (identifier))))
+  (match_expression
+    value: (identifier)
+    body: (case_block
+      (case_clause
+        pattern: (identifier)
+        body: (identifier))))
+  (match_expression
+    value: (call_expression
+      function: (field_expression
+        value: (identifier)
+        field: (identifier))
+      arguments: (arguments
+        (identifier)))
+    body: (case_block
+      (case_clause
+        pattern: (identifier)
+        body: (identifier))
+      (case_clause
+        pattern: (identifier)
+        body: (identifier)))))
+
+================================================================================
+Try expressions
+================================================================================
+
+try a finally b
+try {
+  a
+} catch {
+  case e: E => b
+} finally {
+  c
+}
+try
+  a
+catch
+  case e: E => b
+finally
+  c
+try a catch case e: E => b
+try a catch handler
+throw new E("a")
+def f: Int = return 1
+
+--------------------------------------------------------------------------------
+
+(compilation_unit
+  (try_expression
+    body: (identifier)
+    (finally_clause
+      (identifier)))
+  (try_expression
+    body: (block
+      (identifier))
+    (catch_clause
+      (case_block
+        (case_clause
+          pattern: (typed_pattern
+            pattern: (identifier)
+            type: (type_identifier))
+          body: (identifier))))
+    (finally_clause
+      (block
+        (identifier))))
+  (try_expression
+    body: (indented_block
+      (identifier))
+    (catch_clause
+      (case_block
+        (case_clause
+          pattern: (typed_pattern
+            pattern: (identifier)
+            type: (type_identifier))
+          body: (identifier))))
+    (finally_clause
+      (indented_block
+        (identifier))))
+  (try_expression
+    body: (identifier)
+    (catch_clause
+      (case_clause
+        pattern: (typed_pattern
+          pattern: (identifier)
+          type: (type_identifier))
+        body: (identifier))))
+  (try_expression
+    body: (identifier)
+    (catch_clause
+      (identifier)))
+  (throw_expression
+    (instance_expression
+      type: (type_identifier)
+      arguments: (arguments
+        (string))))
+  (function_definition
+    name: (identifier)
+    return_type: (type_identifier)
+    body: (return_expression
+      (integer_literal))))
+
+================================================================================
+Colon arguments
+================================================================================
+
+xs.map: x =>
+  x + 1
+test("a"):
+  run()
+xs.collect:
+  case 1 => 2
+xs
+  .map: x =>
+    x
+  .filter: y =>
+    y
+!xs.exists: x =>
+  x
+a: Int
+(a: @unchecked) match
+  case b => c
+
+--------------------------------------------------------------------------------
+
+(compilation_unit
+  (call_expression
+    function: (field_expression
+      value: (identifier)
+      field: (identifier))
+    arguments: (colon_argument
+      (lambda_expression
+        parameters: (identifier)
+        body: (indented_block
+          (infix_expression
+            left: (identifier)
+            operator: (operator_identifier)
+            right: (integer_literal))))))
+  (call_expression
+    function: (call_expression
+      function: (identifier)
+      arguments: (arguments
+        (string)))
+    arguments: (colon_argument
+      (indented_block
+        (call_expression
+          function: (identifier)
+          arguments: (arguments)))))
+  (call_expression
+    function: (field_expression
+      value: (identifier)
+      field: (identifier))
+    arguments: (colon_argument
+      (case_block
+        (case_clause
+          pattern: (integer_literal)
+          body: (integer_literal)))))
+  (call_expression
+    function: (field_expression
+      value: (identifier)
+      field: (identifier))
+    arguments: (colon_argument
+      (lambda_expression
+        parameters: (identifier)
+        body: (indented_block
+          (call_expression
+            function: (field_expression
+              value: (identifier)
+              field: (identifier))
+            arguments: (colon_argument
+              (lambda_expression
+                parameters: (identifier)
+                body: (indented_block
+                  (identifier)))))))))
+  (prefix_expression
+    operator: (operator_identifier)
+    operand: (call_expression
+      function: (field_expression
+        value: (identifier)
+        field: (identifier))
+      arguments: (colon_argument
+        (lambda_expression
+          parameters: (identifier)
+          body: (indented_block
+            (identifier))))))
+  (ascription_expression
+    expression: (identifier)
+    type: (type_identifier))
+  (match_expression
+    value: (parenthesized_expression
+      (ascription_expression
+        expression: (identifier)
+        (annotation
+          name: (type_identifier))))
+    body: (case_block
+      (case_clause
+        pattern: (identifier)
+        body: (identifier)))))
+
+================================================================================
+Blocks
+================================================================================
+
+{
+  val a = 1; val b = 2;
+  a + b
+}
+(a, b)
+()
+(a)
+
+--------------------------------------------------------------------------------
+
+(compilation_unit
+  (block
+    (val_definition
+      pattern: (identifier)
+      value: (integer_literal))
+    (val_definition
+      pattern: (identifier)
+      value: (integer_literal))
+    (infix_expression
+      left: (identifier)
+      operator: (operator_identifier)
+      right: (identifier)))
+  (tuple_expression
+    (identifier)
+    (identifier))
+  (unit)
+  (parenthesized_expression
+    (identifier)))
+
+================================================================================
+Quotes and splices
+================================================================================
+
+'{ a + ${ b } }
+'[ List[Int] ]
+${ impl('x) }
+
+--------------------------------------------------------------------------------
+
+(compilation_unit
+  (quote_expression
+    (infix_expression
+      left: (identifier)
+      operator: (operator_identifier)
+      right: (splice_expression
+        (identifier))))
+  (quote_expression
+    (generic_type
+      type: (type_identifier)
+      type_arguments: (type_arguments
+        (type_identifier))))
+  (splice_expression
+    (call_expression
+      function: (identifier)
+      arguments: (arguments
+        (symbol_literal)))))

@@ -1,0 +1,158 @@
+================================================================================
+Numbers
+================================================================================
+
+1
+1_000L
+0xFFL
+0b1010
+1.5
+1.5e-3f
+-.5
+1e10
+2d
+
+--------------------------------------------------------------------------------
+
+(compilation_unit
+  (integer_literal)
+  (integer_literal)
+  (integer_literal)
+  (integer_literal)
+  (floating_point_literal)
+  (floating_point_literal)
+  (prefix_expression
+    operator: (operator_identifier)
+    operand: (floating_point_literal))
+  (floating_point_literal)
+  (floating_point_literal))
+
+================================================================================
+Characters, booleans and symbols
+================================================================================
+
+'a'
+'\n'
+'\u0041'
+'"'
+'name
+true
+null
+
+--------------------------------------------------------------------------------
+
+(compilation_unit
+  (character_literal)
+  (character_literal)
+  (character_literal)
+  (character_literal)
+  (symbol_literal)
+  (boolean_literal)
+  (null_literal))
+
+================================================================================
+Strings
+================================================================================
+
+"a // b"
+"a \n \" b"
+"""
+a "b" // c
+"""
+"""a""""
+'''
+  a 'b'
+  '''
+
+--------------------------------------------------------------------------------
+
+(compilation_unit
+  (string)
+  (string
+    (escape_sequence)
+    (escape_sequence))
+  (string)
+  (string)
+  (string))
+
+================================================================================
+Interpolated strings
+================================================================================
+
+s"a $b ${c.d} $$ e"
+f"$x%2.2f"
+s"${ if (a) "b" else s"$c" }"
+s"""a "$b" // ${c}"""
+raw"a\nb"
+
+--------------------------------------------------------------------------------
+
+(compilation_unit
+  (interpolated_string_expression
+    interpolator: (identifier)
+    (interpolated_string
+      (interpolation
+        (identifier))
+      (interpolation
+        (field_expression
+          value: (identifier)
+          field: (identifier)))
+      (escape_sequence)))
+  (interpolated_string_expression
+    interpolator: (identifier)
+    (interpolated_string
+      (interpolation
+        (identifier))))
+  (interpolated_string_expression
+    interpolator: (identifier)
+    (interpolated_string
+      (interpolation
+        (if_expression
+          condition: (parenthesized_expression
+            (identifier))
+          consequence: (string)
+          alternative: (interpolated_string_expression
+            interpolator: (identifier)
+            (interpolated_string
+              (interpolation
+                (identifier))))))))
+  (interpolated_string_expression
+    interpolator: (identifier)
+    (interpolated_string
+      (interpolation
+        (identifier))
+      (interpolation
+        (identifier))))
+  (interpolated_string_expression
+    interpolator: (identifier)
+    (interpolated_string
+      (escape_sequence))))
+
+================================================================================
+Comments
+================================================================================
+
+// a
+/* b /* nested */ c */
+/** Doc */ val a = 1 // b
+/**
+ * Doc
+ */
+def f = /* c */ 2
+
+--------------------------------------------------------------------------------
+
+(compilation_unit
+  (comment)
+  (block_comment
+    (block_comment))
+  (block_comment)
+  (val_definition
+    pattern: (identifier)
+    value: (integer_literal))
+  (comment)
+  (block_comment)
+  (function_definition
+    name: (identifier)
+    (block_comment)
+    body: (integer_literal)))

@@ -1,0 +1,15 @@
+[
+  (arguments)
+  (block)
+  (block_comment)
+  (case_block)
+  (class_parameters)
+  (enumerators)
+  (indented_block)
+  (namespace_selectors)
+  (parameters)
+  (refinement)
+  (string)
+  (template_body)
+  (type_case_block)
+] @fold

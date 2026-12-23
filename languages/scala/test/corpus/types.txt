@@ -1,0 +1,233 @@
+================================================================================
+Types
+================================================================================
+
+type A = a.B
+type A = B[C, D]
+type A = B => C
+type A = (B, C) => D
+type A = (=> B) => C
+type A = B ?=> C
+type A = (B, C)
+type A = (b: B, c: C)
+type A = (x: B) => x.C
+type A = [X] => X => X
+type A = [X] =>> List[X]
+type A = B | C & D
+type A = B Either C
+type A = a.type
+type A = B#C
+type A = B with C { def d: Int }
+type A = { type B }
+type A = List[?]
+type A = List[_ <: B]
+type A = B @unchecked
+type A = 1 | "a" | -1
+type A = B^{c, d}
+
+--------------------------------------------------------------------------------
+
+(compilation_unit
+  (type_definition
+    name: (identifier)
+    type: (stable_type_identifier
+      (identifier)
+      name: (type_identifier)))
+  (type_definition
+    name: (identifier)
+    type: (generic_type
+      type: (type_identifier)
+      type_arguments: (type_arguments
+        (type_identifier)
+        (type_identifier))))
+  (type_definition
+    name: (identifier)
+    type: (function_type
+      parameter_types: (type_identifier)
+      return_type: (type_identifier)))
+  (type_definition
+    name: (identifier)
+    type: (function_type
+      parameter_types: (tuple_type
+        (type_identifier)
+        (type_identifier))
+      return_type: (type_identifier)))
+  (type_definition
+    name: (identifier)
+    type: (function_type
+      parameter_types: (tuple_type
+        (lazy_parameter_type
+          type: (type_identifier)))
+      return_type: (type_identifier)))
+  (type_definition
+    name: (identifier)
+    type: (function_type
+      parameter_types: (type_identifier)
+      return_type: (type_identifier)))
+  (type_definition
+    name: (identifier)
+    type: (tuple_type
+      (type_identifier)
+      (type_identifier)))
+  (type_definition
+    name: (identifier)
+    type: (tuple_type
+      (named_parameter_type
+        name: (identifier)
+        type: (type_identifier))
+      (named_parameter_type
+        name: (identifier)
+        type: (type_identifier))))
+  (type_definition
+    name: (identifier)
+    type: (function_type
+      parameter_types: (tuple_type
+        (named_parameter_type
+          name: (identifier)
+          type: (type_identifier)))
+      return_type: (stable_type_identifier
+        (identifier)
+        name: (type_identifier))))
+  (type_definition
+    name: (identifier)
+    type: (function_type
+      type_parameters: (type_parameters
+        (type_parameter
+          name: (identifier)))
+      return_type: (function_type
+        parameter_types: (type_identifier)
+        return_type: (type_identifier))))
+  (type_definition
+    name: (identifier)
+    type: (type_lambda
+      type_parameters: (type_parameters
+        (type_parameter
+          name: (identifier)))
+      return_type: (generic_type
+        type: (type_identifier)
+        type_arguments: (type_arguments
+          (type_identifier)))))
+  (type_definition
+    name: (identifier)
+    type: (infix_type
+      left: (type_identifier)
+      operator: (operator_identifier)
+      right: (infix_type
+        left: (type_identifier)
+        operator: (operator_identifier)
+        right: (type_identifier))))
+  (type_definition
+    name: (identifier)
+    type: (infix_type
+      left: (type_identifier)
+      operator: (identifier)
+      right: (type_identifier)))
+  (type_definition
+    name: (identifier)
+    type: (singleton_type
+      (identifier)))
+  (type_definition
+    name: (identifier)
+    type: (projected_type
+      type: (type_identifier)
+      selector: (type_identifier)))
+  (type_definition
+    name: (identifier)
+    type: (compound_type
+      base: (compound_type
+        base: (type_identifier)
+        extra: (type_identifier))
+      refinement: (refinement
+        (function_declaration
+          name: (identifier)
+          return_type: (type_identifier)))))
+  (type_definition
+    name: (identifier)
+    type: (structural_type
+      (type_definition
+        name: (identifier))))
+  (type_definition
+    name: (identifier)
+    type: (generic_type
+      type: (type_identifier)
+      type_arguments: (type_arguments
+        (wildcard_type))))
+  (type_definition
+    name: (identifier)
+    type: (generic_type
+      type: (type_identifier)
+      type_arguments: (type_arguments
+        (wildcard_type
+          upper_bound: (type_identifier)))))
+  (type_definition
+    name: (identifier)
+    type: (annotated_type
+      (type_identifier)
+      (annotation
+        name: (type_identifier))))
+  (type_definition
+    name: (identifier)
+    type: (infix_type
+      left: (infix_type
+        left: (literal_type
+          (integer_literal))
+        operator: (operator_identifier)
+        right: (literal_type
+          (string)))
+      operator: (operator_identifier)
+      right: (literal_type
+        (negative_literal
+          (integer_literal)))))
+  (type_definition
+    name: (identifier)
+    type: (capturing_type
+      type: (type_identifier)
+      (capture_set
+        (identifier)
+        (identifier)))))
+
+================================================================================
+Match types
+================================================================================
+
+type Elem[X] = X match
+  case String => Char
+  case Array[t] => t
+type Elem[X] = X match {
+  case List[t] => t
+}
+
+--------------------------------------------------------------------------------
+
+(compilation_unit
+  (type_definition
+    name: (identifier)
+    type_parameters: (type_parameters
+      (type_parameter
+        name: (identifier)))
+    type: (match_type
+      value: (type_identifier)
+      body: (type_case_block
+        (type_case_clause
+          pattern: (type_identifier)
+          body: (type_identifier))
+        (type_case_clause
+          pattern: (generic_type
+            type: (type_identifier)
+            type_arguments: (type_arguments
+              (type_identifier)))
+          body: (type_identifier)))))
+  (type_definition
+    name: (identifier)
+    type_parameters: (type_parameters
+      (type_parameter
+        name: (identifier)))
+    type: (match_type
+      value: (type_identifier)
+      body: (type_case_block
+        (type_case_clause
+          pattern: (generic_type
+            type: (type_identifier)
+            type_arguments: (type_arguments
+              (type_identifier)))
+          body: (type_identifier))))))
