@@ -1,0 +1,229 @@
+==================
+Calls with parentheses
+==================
+foo()
+foo(1, 2)
+foo(a, b: 1)
+Foo.bar(1)
+:erlang.time()
+fun.(1)
+unquote(name)(arg)
+
+---
+
+(source
+  (call
+    target: (identifier)
+    arguments: (arguments))
+  (call
+    target: (identifier)
+    arguments: (arguments
+      (integer)
+      (integer)))
+  (call
+    target: (identifier)
+    arguments: (arguments
+      (identifier)
+      (keywords
+        (pair
+          key: (keyword)
+          value: (integer)))))
+  (call
+    target: (dot
+      left: (alias)
+      right: (identifier))
+    arguments: (arguments
+      (integer)))
+  (call
+    target: (dot
+      left: (atom)
+      right: (identifier))
+    arguments: (arguments))
+  (call
+    target: (dot
+      left: (identifier))
+    arguments: (arguments
+      (integer)))
+  (call
+    target: (call
+      target: (identifier)
+      arguments: (arguments
+        (identifier)))
+    arguments: (arguments
+      (identifier))))
+
+==================
+Calls without parentheses
+==================
+IO.puts "hi"
+foo bar, baz
+foo bar baz
+import Foo, only: [a: 1]
+x = foo a
+
+---
+
+(source
+  (call
+    target: (dot
+      left: (alias)
+      right: (identifier))
+    arguments: (arguments
+      (string
+        (quoted_content))))
+  (call
+    target: (identifier)
+    arguments: (arguments
+      (identifier)
+      (identifier)))
+  (call
+    target: (identifier)
+    arguments: (arguments
+      (call
+        target: (identifier)
+        arguments: (arguments
+          (identifier)))))
+  (call
+    target: (identifier)
+    arguments: (arguments
+      (alias)
+      (keywords
+        (pair
+          key: (keyword)
+          value: (list
+            (keywords
+              (pair
+                key: (keyword)
+                value: (integer))))))))
+  (binary_operator
+    left: (identifier)
+    right: (call
+      target: (identifier)
+      arguments: (arguments
+        (identifier)))))
+
+==================
+Lists and blocks after a name
+==================
+foo [1]
+foo[1]
+foo (1)
+foo.bar[1]
+
+---
+
+(source
+  (call
+    target: (identifier)
+    arguments: (arguments
+      (list
+        (integer))))
+  (access_call
+    target: (identifier)
+    key: (integer))
+  (call
+    target: (identifier)
+    arguments: (arguments
+      (block
+        (integer))))
+  (access_call
+    target: (call
+      target: (dot
+        left: (identifier)
+        right: (identifier)))
+    key: (integer)))
+
+==================
+Remote operator calls
+==================
+Kernel.+(a, b)
+x |> Kernel.++(y)
+
+---
+
+(source
+  (call
+    target: (dot
+      left: (alias)
+      right: (operator_identifier))
+    arguments: (arguments
+      (identifier)
+      (identifier)))
+  (binary_operator
+    left: (identifier)
+    right: (call
+      target: (dot
+        left: (alias)
+        right: (operator_identifier))
+      arguments: (arguments
+        (identifier)))))
+
+==================
+Dots without calls
+==================
+map.key
+Foo.{A, B}
+mod.Bar
+foo."quoted"()
+
+---
+
+(source
+  (call
+    target: (dot
+      left: (identifier)
+      right: (identifier)))
+  (dot
+    left: (alias)
+    right: (tuple
+      (alias)
+      (alias)))
+  (dot
+    left: (identifier)
+    right: (alias))
+  (call
+    target: (dot
+      left: (identifier)
+      right: (string
+        (quoted_content)))
+    arguments: (arguments)))
+
+==================
+Keyword do
+==================
+def f(x), do: x
+if a, do: b, else: c
+quote do: x
+
+---
+
+(source
+  (call
+    target: (identifier)
+    arguments: (arguments
+      (call
+        target: (identifier)
+        arguments: (arguments
+          (identifier)))
+      (keywords
+        (pair
+          key: (keyword)
+          value: (identifier)))))
+  (call
+    target: (identifier)
+    arguments: (arguments
+      (identifier)
+      (keywords
+        (pair
+          key: (keyword)
+          value: (identifier))
+        (pair
+          key: (keyword)
+          value: (identifier)))))
+  (call
+    target: (identifier)
+    arguments: (arguments
+      (keywords
+        (pair
+          key: (keyword)
+          value: (identifier))))))

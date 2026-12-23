@@ -1,0 +1,215 @@
+==================
+Integers and floats
+==================
+1
+1_000
+0x1F
+0o777
+0b1010
+1.5
+1.0e-10
+
+---
+
+(source
+  (integer)
+  (integer)
+  (integer)
+  (integer)
+  (integer)
+  (float)
+  (float))
+
+==================
+Characters
+==================
+?a
+?\n
+?\s
+?\x{1F600}
+
+---
+
+(source
+  (char)
+  (char)
+  (char)
+  (char))
+
+==================
+Atoms
+==================
+:ok
+:foo?
+:Foo
+:"with spaces"
+:+
+:..//
+:%{}
+:nonode@nohost
+
+---
+
+(source
+  (atom)
+  (atom)
+  (atom)
+  (quoted_atom
+    (quoted_content))
+  (atom)
+  (atom)
+  (atom)
+  (atom))
+
+==================
+Booleans, nil and identifiers
+==================
+true
+false
+nil
+_
+__MODULE__
+valid?
+save!
+
+---
+
+(source
+  (boolean)
+  (boolean)
+  (nil)
+  (identifier)
+  (identifier)
+  (identifier)
+  (identifier))
+
+==================
+Aliases
+==================
+Foo
+Foo.Bar.Baz
+
+---
+
+(source
+  (alias)
+  (alias))
+
+==================
+Lists, tuples and bitstrings
+==================
+[1, 2, 3]
+[a: 1, b: 2]
+[1, a: 2,]
+[h | t]
+{}
+{:ok, 1}
+<<1, x::8, rest::binary>>
+
+---
+
+(source
+  (list
+    (integer)
+    (integer)
+    (integer))
+  (list
+    (keywords
+      (pair
+        key: (keyword)
+        value: (integer))
+      (pair
+        key: (keyword)
+        value: (integer))))
+  (list
+    (integer)
+    (keywords
+      (pair
+        key: (keyword)
+        value: (integer))))
+  (list
+    (binary_operator
+      left: (identifier)
+      right: (identifier)))
+  (tuple)
+  (tuple
+    (atom)
+    (integer))
+  (bitstring
+    (integer)
+    (binary_operator
+      left: (identifier)
+      right: (integer))
+    (binary_operator
+      left: (identifier)
+      right: (identifier))))
+
+==================
+Maps and structs
+==================
+%{}
+%{"a" => 1, b: 2}
+%{map | a: 1}
+%User{name: "x"}
+%__MODULE__{}
+%^mod{}
+
+---
+
+(source
+  (map)
+  (map
+    (map_content
+      (binary_operator
+        left: (string
+          (quoted_content))
+        right: (integer))
+      (keywords
+        (pair
+          key: (keyword)
+          value: (integer)))))
+  (map
+    (map_content
+      (binary_operator
+        left: (identifier)
+        right: (keywords
+          (pair
+            key: (keyword)
+            value: (integer))))))
+  (map
+    struct: (struct
+      (alias))
+    (map_content
+      (keywords
+        (pair
+          key: (keyword)
+          value: (string
+            (quoted_content))))))
+  (map
+    struct: (struct
+      (identifier)))
+  (map
+    struct: (struct
+      (unary_operator
+        operand: (identifier)))))
+
+==================
+Keyword lists with operators and quoted keys
+==================
+[||: 2, +: 1, "with space": 3]
+
+---
+
+(source
+  (list
+    (keywords
+      (pair
+        key: (keyword)
+        value: (integer))
+      (pair
+        key: (keyword)
+        value: (integer))
+      (pair
+        key: (quoted_keyword
+          (quoted_content))
+        value: (integer)))))

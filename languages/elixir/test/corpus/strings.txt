@@ -1,0 +1,178 @@
+==================
+Strings
+==================
+"plain"
+"a #{b} c"
+"esc \n \u00e9 \x{1F600}"
+"# not a comment"
+
+---
+
+(source
+  (string
+    (quoted_content))
+  (string
+    (quoted_content)
+    (interpolation
+      (identifier))
+    (quoted_content))
+  (string
+    (quoted_content)
+    (escape_sequence)
+    (escape_sequence)
+    (escape_sequence))
+  (string
+    (quoted_content)
+    (quoted_content)))
+
+==================
+Multi-line strings
+==================
+"a
+  #{b}
+# c"
+
+---
+
+(source
+  (string
+    (quoted_content)
+    (interpolation
+      (identifier))
+    (quoted_content)
+    (quoted_content)
+    (quoted_content)))
+
+==================
+Charlists
+==================
+'abc'
+'a#{b}'
+
+---
+
+(source
+  (charlist
+    (quoted_content))
+  (charlist
+    (quoted_content)
+    (interpolation
+      (identifier))))
+
+==================
+Heredocs
+==================
+x = """
+  Hello #{name}
+
+  ## Not a comment
+  quotes """ mid-line are fine
+  """
+
+---
+
+(source
+  (binary_operator
+    left: (identifier)
+    right: (string
+      (quoted_content)
+      (quoted_content)
+      (interpolation
+        (identifier))
+      (quoted_content)
+      (quoted_content)
+      (quoted_content)
+      (quoted_content))))
+
+==================
+Heredoc closed after a line continuation
+==================
+x = """
+  joined \
+  """
+
+---
+
+(source
+  (binary_operator
+    left: (identifier)
+    right: (string
+      (quoted_content)
+      (quoted_content))))
+
+==================
+Charlist heredocs
+==================
+'''
+abc
+'''
+
+---
+
+(source
+  (charlist
+    (quoted_content)
+    (quoted_content)))
+
+==================
+Sigils
+==================
+~r/a+\/b/iu
+~s(text #{x})
+~w[a b c]a
+~S|no #{interp}|
+~D[2020-01-01]
+~c"chars"
+~HTML"<p>"
+
+---
+
+(source
+  (sigil
+    (sigil_name)
+    (quoted_content)
+    (escape_sequence)
+    (quoted_content))
+  (sigil
+    (sigil_name)
+    (quoted_content)
+    (interpolation
+      (identifier)))
+  (sigil
+    (sigil_name)
+    (quoted_content))
+  (sigil
+    (sigil_name)
+    (quoted_content))
+  (sigil
+    (sigil_name)
+    (quoted_content))
+  (sigil
+    (sigil_name)
+    (quoted_content))
+  (sigil
+    (sigil_name)
+    (quoted_content)))
+
+==================
+Sigil heredocs
+==================
+~S"""
+raw \n #{x}
+"""
+~s"""
+#{x}
+"""m
+
+---
+
+(source
+  (sigil
+    (sigil_name)
+    (quoted_content)
+    (quoted_content))
+  (sigil
+    (sigil_name)
+    (quoted_content)
+    (interpolation
+      (identifier))))

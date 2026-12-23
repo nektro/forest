@@ -1,0 +1,272 @@
+==================
+Do blocks go to the outermost call
+==================
+foo bar do
+  1
+end
+if foo(a) do
+  b
+end
+
+---
+
+(source
+  (call
+    target: (identifier)
+    arguments: (arguments
+      (identifier))
+    do_block: (do_block
+      (integer)))
+  (call
+    target: (identifier)
+    arguments: (arguments
+      (call
+        target: (identifier)
+        arguments: (arguments
+          (identifier))))
+    do_block: (do_block
+      (identifier))))
+
+==================
+Do blocks with other blocks
+==================
+try do
+  x
+rescue
+  e in E -> e
+catch
+  :exit, r -> r
+else
+  v -> v
+after
+  y
+end
+
+---
+
+(source
+  (call
+    target: (identifier)
+    do_block: (do_block
+      (identifier)
+      (rescue_block
+        (stab_clause
+          left: (arguments
+            (binary_operator
+              left: (identifier)
+              right: (alias)))
+          right: (body
+            (identifier))))
+      (catch_block
+        (stab_clause
+          left: (arguments
+            (atom)
+            (identifier))
+          right: (body
+            (identifier))))
+      (else_block
+        (stab_clause
+          left: (arguments
+            (identifier))
+          right: (body
+            (identifier))))
+      (after_block
+        (identifier)))))
+
+==================
+Case clauses
+==================
+case x do
+  {:ok, v} -> v
+  _ ->
+    log()
+    nil
+end
+
+---
+
+(source
+  (call
+    target: (identifier)
+    arguments: (arguments
+      (identifier))
+    do_block: (do_block
+      (stab_clause
+        left: (arguments
+          (tuple
+            (atom)
+            (identifier)))
+        right: (body
+          (identifier)))
+      (stab_clause
+        left: (arguments
+          (identifier))
+        right: (body
+          (call
+            target: (identifier)
+            arguments: (arguments))
+          (nil))))))
+
+==================
+Guards cover all arguments
+==================
+fn
+  0 -> :zero
+  a, n when n > 0 -> :pos
+end
+
+---
+
+(source
+  (anonymous_function
+    (stab_clause
+      left: (arguments
+        (integer))
+      right: (body
+        (atom)))
+    (stab_clause
+      left: (binary_operator
+        left: (arguments
+          (identifier)
+          (identifier))
+        right: (binary_operator
+          left: (identifier)
+          right: (integer)))
+      right: (body
+        (atom)))))
+
+==================
+Anonymous functions
+==================
+fn -> 1 end
+fn x -> x end
+fn a, b -> a + b end
+
+---
+
+(source
+  (anonymous_function
+    (stab_clause
+      right: (body
+        (integer))))
+  (anonymous_function
+    (stab_clause
+      left: (arguments
+        (identifier))
+      right: (body
+        (identifier))))
+  (anonymous_function
+    (stab_clause
+      left: (arguments
+        (identifier)
+        (identifier))
+      right: (body
+        (binary_operator
+          left: (identifier)
+          right: (identifier))))))
+
+==================
+Definitions
+==================
+defmodule A.B do
+  @doc "x"
+  def f(a) when is_integer(a) do
+    a
+  end
+
+  defp g(a), do: a
+end
+
+---
+
+(source
+  (call
+    target: (identifier)
+    arguments: (arguments
+      (alias))
+    do_block: (do_block
+      (unary_operator
+        operand: (call
+          target: (identifier)
+          arguments: (arguments
+            (string
+              (quoted_content)))))
+      (call
+        target: (identifier)
+        arguments: (arguments
+          (binary_operator
+            left: (call
+              target: (identifier)
+              arguments: (arguments
+                (identifier)))
+            right: (call
+              target: (identifier)
+              arguments: (arguments
+                (identifier)))))
+        do_block: (do_block
+          (identifier)))
+      (call
+        target: (identifier)
+        arguments: (arguments
+          (call
+            target: (identifier)
+            arguments: (arguments
+              (identifier)))
+          (keywords
+            (pair
+              key: (keyword)
+              value: (identifier))))))))
+
+==================
+With and for
+==================
+with {:ok, a} <- f(),
+     b = a do
+  b
+else
+  _ -> :error
+end
+
+---
+
+(source
+  (call
+    target: (identifier)
+    arguments: (arguments
+      (binary_operator
+        left: (tuple
+          (atom)
+          (identifier))
+        right: (call
+          target: (identifier)
+          arguments: (arguments)))
+      (binary_operator
+        left: (identifier)
+        right: (identifier)))
+    do_block: (do_block
+      (identifier)
+      (else_block
+        (stab_clause
+          left: (arguments
+            (identifier))
+          right: (body
+            (atom)))))))
+
+==================
+Parenthesized blocks
+==================
+(a; b)
+(
+  a
+  b
+)
+
+---
+
+(source
+  (block
+    (identifier)
+    (identifier))
+  (block
+    (identifier)
+    (identifier)))

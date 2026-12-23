@@ -1,0 +1,173 @@
+==================
+Newlines end expressions
+==================
+a
+b
+c; d
+
+---
+
+(source
+  (identifier)
+  (identifier)
+  (identifier)
+  (identifier))
+
+==================
+Operators continue lines
+==================
+a +
+  b
+foo(
+  1,
+  2
+)
+
+---
+
+(source
+  (binary_operator
+    left: (identifier)
+    right: (identifier))
+  (call
+    target: (identifier)
+    arguments: (arguments
+      (integer)
+      (integer))))
+
+==================
+Operators at the start of a line
+==================
+list
+|> Enum.map(f)
+|> Enum.sum()
+
+---
+
+(source
+  (binary_operator
+    left: (binary_operator
+      left: (identifier)
+      right: (call
+        target: (dot
+          left: (alias)
+          right: (identifier))
+        arguments: (arguments
+          (identifier))))
+    right: (call
+      target: (dot
+        left: (alias)
+        right: (identifier))
+      arguments: (arguments))))
+
+==================
+A comment before an operator line
+==================
+list
+# double them
+|> Enum.map(f)
+
+---
+
+(source
+  (binary_operator
+    left: (identifier)
+    (comment)
+    right: (call
+      target: (dot
+        left: (alias)
+        right: (identifier))
+      arguments: (arguments
+        (identifier)))))
+
+==================
+Guards and unions on their own line
+==================
+def f(x)
+    when is_atom(x) do
+  x
+end
+@type t ::
+        :a
+        | :b
+
+---
+
+(source
+  (call
+    target: (identifier)
+    arguments: (arguments
+      (binary_operator
+        left: (call
+          target: (identifier)
+          arguments: (arguments
+            (identifier)))
+        right: (call
+          target: (identifier)
+          arguments: (arguments
+            (identifier)))))
+    do_block: (do_block
+      (identifier)))
+  (unary_operator
+    operand: (call
+      target: (identifier)
+      arguments: (arguments
+        (binary_operator
+          left: (identifier)
+          right: (binary_operator
+            left: (atom)
+            right: (atom)))))))
+
+==================
+Words that start like operators
+==================
+x
+order = 1
+whenever
+
+---
+
+(source
+  (identifier)
+  (binary_operator
+    left: (identifier)
+    right: (integer))
+  (identifier))
+
+==================
+Atoms after a newline
+==================
+x
+:atom
+
+---
+
+(source
+  (identifier)
+  (atom))
+
+==================
+Line continuation
+==================
+a = \
+  1
+
+---
+
+(source
+  (binary_operator
+    left: (identifier)
+    right: (integer)))
+
+==================
+Comments
+==================
+# a comment
+x # trailing
+
+---
+
+(source
+  (comment)
+  (identifier)
+  (comment))

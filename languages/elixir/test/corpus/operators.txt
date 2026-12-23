@@ -1,0 +1,277 @@
+==================
+Arithmetic and precedence
+==================
+a + b * c ** d
+-a.b
+!x
+not x
+^pin
+
+---
+
+(source
+  (binary_operator
+    left: (identifier)
+    right: (binary_operator
+      left: (identifier)
+      right: (binary_operator
+        left: (identifier)
+        right: (identifier))))
+  (unary_operator
+    operand: (call
+      target: (dot
+        left: (identifier)
+        right: (identifier))))
+  (unary_operator
+    operand: (identifier))
+  (unary_operator
+    operand: (identifier))
+  (unary_operator
+    operand: (identifier)))
+
+==================
+Spacing around minus after a name
+==================
+foo -1
+foo - 1
+foo-1
+1 -1
+
+---
+
+(source
+  (call
+    target: (identifier)
+    arguments: (arguments
+      (unary_operator
+        operand: (integer))))
+  (binary_operator
+    left: (identifier)
+    right: (integer))
+  (binary_operator
+    left: (identifier)
+    right: (integer))
+  (binary_operator
+    left: (integer)
+    right: (integer)))
+
+==================
+Comparison, boolean and membership
+==================
+a == b and c != d or not e
+a in b
+a not in b
+not included?(x)
+
+---
+
+(source
+  (binary_operator
+    left: (binary_operator
+      left: (binary_operator
+        left: (identifier)
+        right: (identifier))
+      right: (binary_operator
+        left: (identifier)
+        right: (identifier)))
+    right: (unary_operator
+      operand: (identifier)))
+  (binary_operator
+    left: (identifier)
+    right: (identifier))
+  (binary_operator
+    left: (identifier)
+    right: (identifier))
+  (unary_operator
+    operand: (call
+      target: (identifier)
+      arguments: (arguments
+        (identifier)))))
+
+==================
+Match, pipe and concatenation
+==================
+x = a |> b() |> c
+a ++ b ++ c
+a <> b
+
+---
+
+(source
+  (binary_operator
+    left: (identifier)
+    right: (binary_operator
+      left: (binary_operator
+        left: (identifier)
+        right: (call
+          target: (identifier)
+          arguments: (arguments)))
+      right: (identifier)))
+  (binary_operator
+    left: (identifier)
+    right: (binary_operator
+      left: (identifier)
+      right: (identifier)))
+  (binary_operator
+    left: (identifier)
+    right: (identifier)))
+
+==================
+Ranges
+==================
+1..10
+1..10//2
+f(..)
+x[..]
+
+---
+
+(source
+  (binary_operator
+    left: (integer)
+    right: (integer))
+  (binary_operator
+    left: (binary_operator
+      left: (integer)
+      right: (integer))
+    right: (integer))
+  (call
+    target: (identifier)
+    arguments: (arguments
+      (operator_identifier)))
+  (access_call
+    target: (identifier)
+    key: (operator_identifier)))
+
+==================
+Types and guards
+==================
+@type t :: :a | :b
+@spec f(a) :: a when a: term
+
+---
+
+(source
+  (unary_operator
+    operand: (call
+      target: (identifier)
+      arguments: (arguments
+        (binary_operator
+          left: (identifier)
+          right: (binary_operator
+            left: (atom)
+            right: (atom))))))
+  (unary_operator
+    operand: (call
+      target: (identifier)
+      arguments: (arguments
+        (binary_operator
+          left: (binary_operator
+            left: (call
+              target: (identifier)
+              arguments: (arguments
+                (identifier)))
+            right: (identifier))
+          right: (keywords
+            (pair
+              key: (keyword)
+              value: (identifier))))))))
+
+==================
+Captures
+==================
+&foo/1
+&Mod.fun/2
+&(&1 + &2)
+& &1
+&+/2
+
+---
+
+(source
+  (unary_operator
+    operand: (binary_operator
+      left: (identifier)
+      right: (integer)))
+  (unary_operator
+    operand: (binary_operator
+      left: (call
+        target: (dot
+          left: (alias)
+          right: (identifier)))
+      right: (integer)))
+  (unary_operator
+    operand: (block
+      (binary_operator
+        left: (unary_operator
+          operand: (integer))
+        right: (unary_operator
+          operand: (integer)))))
+  (unary_operator
+    operand: (unary_operator
+      operand: (integer)))
+  (unary_operator
+    operand: (binary_operator
+      left: (operator_identifier)
+      right: (integer))))
+
+==================
+Module attributes
+==================
+@moduledoc false
+@attr
+@attr[:key]
+@attr.field
+
+---
+
+(source
+  (unary_operator
+    operand: (call
+      target: (identifier)
+      arguments: (arguments
+        (boolean))))
+  (unary_operator
+    operand: (identifier))
+  (access_call
+    target: (unary_operator
+      operand: (identifier))
+    key: (atom))
+  (call
+    target: (dot
+      left: (unary_operator
+        operand: (identifier))
+      right: (identifier))))
+
+==================
+Default arguments and generators
+==================
+def f(a \\ 1), do: a
+for x <- xs, do: x
+
+---
+
+(source
+  (call
+    target: (identifier)
+    arguments: (arguments
+      (call
+        target: (identifier)
+        arguments: (arguments
+          (binary_operator
+            left: (identifier)
+            right: (integer))))
+      (keywords
+        (pair
+          key: (keyword)
+          value: (identifier)))))
+  (call
+    target: (identifier)
+    arguments: (arguments
+      (binary_operator
+        left: (identifier)
+        right: (identifier))
+      (keywords
+        (pair
+          key: (keyword)
+          value: (identifier))))))

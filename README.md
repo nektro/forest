@@ -19,6 +19,7 @@ The demo is at https://nektro.github.io/forest/.
 | CSS | [languages/css](languages/css) | none |
 | Diff (unified, git, combined, context and normal) | [languages/diff](languages/diff) | none |
 | Dockerfile | [languages/dockerfile](languages/dockerfile) | none |
+| Elixir | [languages/elixir](languages/elixir) | none |
 | gitattributes | [languages/gitattributes](languages/gitattributes) | none |
 | Gleam | [languages/gleam](languages/gleam) | none |
 | Go | [languages/go](languages/go) | none |
