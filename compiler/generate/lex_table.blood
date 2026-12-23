@@ -17,19 +17,14 @@ pub struct LexState {
     pub to: Vec<Advance> = []
 }
 
-pub struct LargeSet {
-    /// The token it is from, or `SYM_NONE` for the characters between tokens.
-    pub sym: u32
-    pub chars: CharSet
-}
-
-/// Sets with more ranges than this are written once and referred to.
+/// Sets with more ranges than this are in `LexTables.large`.
 pub const MANY_RANGES: u64 = 8
 
 pub struct LexTables {
     pub main: Vec<LexState>
     pub keywords: Vec<LexState>
-    pub large: Vec<LargeSet>
+    /// Large sets of characters. Upstream's C lexer looks characters up in these.
+    pub large: Vec<CharSet>
 }
 
 struct Pending {
@@ -274,8 +269,8 @@ priv fn lex_state_order(x: LexState, y: LexState) -> Ordering {
 }
 
 /// The large character sets that the tokens use.
-priv fn large_sets(g: Grammar, sets: SetPool) -> Vec<LargeSet> {
-    let out: Vec<LargeSet> = []
+priv fn large_sets(g: Grammar, sets: SetPool) -> Vec<CharSet> {
+    let out: Vec<CharSet> = []
     for i in 0..g.tokens.len() {
         let b = LexBuilder.new()
         let row = sets.blank()
@@ -287,19 +282,19 @@ priv fn large_sets(g: Grammar, sets: SetPool) -> Vec<LargeSet> {
                 if s.to[k].in_token {
                     in_token = in_token.union(s.chars[k])
                 } else {
-                    add_large(mut out, SYM_NONE, s.chars[k])
+                    add_large(mut out, s.chars[k])
                 }
             }
-            add_large(mut out, sym_terminal(i), in_token)
+            add_large(mut out, in_token)
         }
     }
     out
 }
 
-priv fn add_large(mut out: Vec<LargeSet>, sym: u32, chars: CharSet) {
+priv fn add_large(mut out: Vec<CharSet>, chars: CharSet) {
     if chars.range_count() <= MANY_RANGES { return }
     for x in out {
-        if x.chars == chars { return }
+        if x == chars { return }
     }
-    out.push(LargeSet { sym, chars: chars.clone() })
+    out.push(chars.clone())
 }

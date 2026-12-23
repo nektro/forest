@@ -18,10 +18,6 @@ fn main() -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Process 
             node_types(args[1], args[2])?
             return 0
         }
-        if args[0] == "parser" {
-            parser(args[1], args[2])?
-            return 0
-        }
         if args[0] == "generate" {
             generate(args[1], args[2])?
             return 0
@@ -32,10 +28,6 @@ fn main() -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Process 
         }
         if args[0] == "parse" { return parse(args)? }
         if args[0] == "query" { return query(args)? }
-        if args[0] == "probe" {
-            ts.probe.run(args)?
-            return 0
-        }
         if args[0] == "test" { return test_corpus(args)? }
         usage()
     } catch {
@@ -56,10 +48,9 @@ fn main() -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Process 
 
 priv fn usage() -> u8 needs { std.sys.Stdio } {
     complain("usage: tree-sitter COMMAND")
-    complain("  generate GRAMMAR OUT_DIR             write all of the next four, from a grammar.js or grammar.json")
+    complain("  generate GRAMMAR OUT_DIR             write all of the next three, from a grammar.js or grammar.json")
     complain("  grammar GRAMMAR.JS OUT.JSON          write grammar.json, by running the grammar with bun")
     complain("  node-types GRAMMAR.JSON OUT.JSON     write node-types.json")
-    complain("  parser GRAMMAR.JSON OUT.C            write parser.c")
     complain("  wasm GRAMMAR.JSON OUT.WASM           write a module for web-tree-sitter")
     complain("  parse GRAMMAR.JSON FILE...           print the trees of files")
     complain("  query GRAMMAR.JSON QUERY.SCM FILE... print what a query finds, without its predicates")
@@ -197,10 +188,8 @@ priv fn generate(path: str, out: str) needs { std.sys.Fs, std.sys.Stdio, std.sys
     write_file("$out/node-types.json", ts.gen.node_types_json(g, infos)?)?
     let tables = ts.gen.build_tables(mut g, infos)?
     for w in g.warnings { complain("warning: $w") }
-    let version = grammar_version(path)?
-    write_file("$out/parser.c", ts.gen.render_c(g, tables, infos, version)?)?
     let l = ts.gen.language_of(g, tables, infos)?
-    std.sys.Fs.write("$out/tree-sitter-${l.name}.wasm", ts.gen.render_wasm(l, version)?)?
+    std.sys.Fs.write("$out/tree-sitter-${l.name}.wasm", ts.gen.render_wasm(l, grammar_version(path)?)?)?
 }
 
 /// Make a `grammar.json` from a `grammar.js`, and pass on what that prints.
@@ -214,15 +203,6 @@ priv fn node_types(path: str, out: str) needs { std.sys.Fs } fails { ts.gen.GenE
     let g = ts.gen.parse_grammar(std.sys.Fs.read_text(path)?)?
     ts.gen.prepare_grammar(mut g)?
     write_file(out, ts.gen.node_types_json(g, ts.gen.variable_infos(g)?)?)?
-}
-
-priv fn parser(path: str, out: str) needs { std.sys.Fs, std.sys.Stdio } fails { ts.gen.GenError, std.sys.IoError, std.Malformed } {
-    let g = ts.gen.parse_grammar(std.sys.Fs.read_text(path)?)?
-    ts.gen.prepare_grammar(mut g)?
-    let infos = ts.gen.variable_infos(g)?
-    let tables = ts.gen.build_tables(mut g, infos)?
-    for w in g.warnings { complain("warning: $w") }
-    write_file(out, ts.gen.render_c(g, tables, infos, grammar_version(path)?)?)?
 }
 
 /// Write a file, and make the directory it is in if there is none.

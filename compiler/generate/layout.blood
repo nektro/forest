@@ -1,0 +1,368 @@
+namespace ts.gen
+
+/// States with at most this many symbols are stored compactly.
+const SMALL_STATE: u64 = 64
+
+/// How symbols, aliases and states are named and numbered: the same way as in upstream's C parsers.
+struct Layout {
+    /// C identifiers, by symbol slot.
+    ids: Vec<str>
+    /// The symbol that stands for each one in the API, by slot.
+    public: Vec<u32>
+    alias_ids: Map<u32, str>
+    /// Aliases that are not also the name of some symbol, by name.
+    own_aliases: Vec<u32>
+    /// By name.
+    fields: Vec<u32>
+    supertypes: Vec<Supertype>
+    /// Lookahead sets. The first is empty.
+    reserved: Vec<u32>
+    large_states: u64
+}
+
+struct Supertype {
+    id: str
+    /// Identifiers, in order.
+    subtypes: Vec<str>
+}
+
+/// Decide on all names and numbers.
+fn layout_of(g: Grammar, t: Tables, infos: Vec<VariableInfo>) -> Layout {
+    let r = Layout {
+        ids: Vec.filled(t.parse.sets.columns().to_u64() + g.variables.len(), ""), public: [], alias_ids: Map.new()
+        own_aliases: [], fields: [], supertypes: [], reserved: [0], large_states: 0
+    }
+    name_symbols(mut r, g, t.parse)
+    name_aliases(mut r, g, t.parse)
+    name_supertypes(mut r, g, t.parse, infos)
+    for s in t.parse.states {
+        if !has(r.reserved, s.reserved) { r.reserved.push(s.reserved) }
+    }
+    let threshold = if t.parse.symbols.len() / 2 < SMALL_STATE { t.parse.symbols.len() / 2 } else { SMALL_STATE }
+    while r.large_states < t.parse.states.len() {
+        let s = t.parse.states[r.large_states].entries.len() + t.parse.states[r.large_states].gotos.len()
+        if r.large_states > 1 && s <= threshold { break }
+        r.large_states += 1
+    }
+    r
+}
+
+priv fn name_symbols(mut r: Layout, g: Grammar, t: ParseTable) {
+    let used: Set<str> = Set.new()
+    for s in t.symbols {
+        let id = "ts_builtin_sym_end"
+        if s != SYM_END {
+            let name = identifier(g.text(g.sym_name_id(s)))
+            let kind = g.sym_var_kind(s)
+            let base = if kind == .Auxiliary { "aux_sym_$name" } else if kind == .Anonymous { "anon_sym_$name" } else { "sym_$name" }
+            id = base.clone()
+            let n: u32 = 1
+            while used.contains(id) {
+                n += 1
+                id = "$base$n"
+            }
+        }
+        let _ = used.insert(id.clone())
+        r.ids[t.sets.slot(s)] = id
+    }
+    r.ids[t.sets.slot(SYM_END_EXTRA)] = "ts_builtin_sym_end"
+
+    // Symbols that look the same from outside share a public symbol.
+    r.public = Vec.filled(r.ids.len(), SYM_NONE)
+    for s in t.symbols {
+        let shown = s
+        let alias = g.default_aliases.lookup(s) ?? 0
+        if alias != 0 {
+            for other in t.symbols {
+                let other_alias = g.default_aliases.lookup(other) ?? 0
+                if other_alias != 0 {
+                    if other < shown && other_alias == alias { shown = other }
+                } else if looks_like(g, other, alias_value(alias), alias_kind(alias)) {
+                    shown = other
+                    break
+                }
+            }
+        } else if is_terminal(s) {
+            for other in t.symbols {
+                if looks_like(g, other, g.sym_name_id(s), g.sym_var_kind(s)) {
+                    if r.public[t.sets.slot(other)] != s { shown = other }
+                    break
+                }
+            }
+        }
+        r.public[t.sets.slot(s)] = shown
+    }
+}
+
+priv fn looks_like(g: Grammar, s: u32, name: u32, kind: VarKind) -> bool { g.sym_name_id(s) == name && g.sym_var_kind(s) == kind }
+
+/// Whether the symbol shows as the alias does, without the alias.
+priv fn matches_alias(g: Grammar, s: u32, alias: u32) -> bool {
+    let default = g.default_aliases.lookup(s) ?? 0
+    if default != 0 { default == alias } else { looks_like(g, s, alias_value(alias), alias_kind(alias)) }
+}
+
+priv fn name_aliases(mut r: Layout, g: Grammar, t: ParseTable) {
+    for info in t.infos {
+        for f in info.fields {
+            if !has(r.fields, f.field) { r.fields.push(f.field) }
+        }
+        for alias in info.aliases {
+            if alias == 0 || r.alias_ids.contains(alias) { continue }
+            let id = ""
+            for s in t.symbols {
+                if matches_alias(g, s, alias) {
+                    id = r.ids[t.sets.slot(r.public[t.sets.slot(s)])].clone()
+                    break
+                }
+            }
+            if id.len() == 0 {
+                r.own_aliases.push(alias)
+                let name = identifier(g.text(alias_value(alias)))
+                id = if alias_named(alias) { "alias_sym_$name" } else { "anon_alias_sym_$name" }
+            }
+            r.alias_ids.insert(alias, id)
+        }
+    }
+    r.fields.sort_by { a, b => g.text(a).cmp(g.text(b)) }
+    r.own_aliases.sort_by { a, b =>
+        let by_name = g.text(alias_value(a)).cmp(g.text(alias_value(b)))
+        if by_name != .Equal { by_name } else { a.cmp(b) }
+    }
+}
+
+priv fn name_supertypes(mut r: Layout, g: Grammar, t: ParseTable, infos: Vec<VariableInfo>) {
+    let symbols = g.supertypes.clone()
+    symbols.sort()
+    for s in symbols {
+        let id = r.ids[t.sets.slot(s)].clone()
+        if id.len() == 0 { continue }
+        let subtypes: Vec<str> = []
+        for c in infos[sym_index(s)].children.types {
+            if c < CHILD_ALIASED {
+                let sub = r.ids[t.sets.slot(c.to_u32())].clone()
+                if sub.len() > 0 { subtypes.push(sub) }
+                continue
+            }
+            let alias = (c & 0xFFFF_FFFF).to_u32()
+            if r.alias_ids.lookup(alias) is .Some(known) {
+                subtypes.push(known)
+                continue
+            }
+            for other in t.symbols {
+                if matches_alias(g, other, alias) { subtypes.push(r.ids[t.sets.slot(other)].clone()) }
+            }
+        }
+        subtypes.sort()
+        subtypes.dedup()
+        r.supertypes.push(Supertype { id, subtypes })
+    }
+    r.supertypes.sort_by { a, b => a.id.cmp(b.id) }
+}
+
+const SPECIAL: str = " SPACE ~TILDE `BQUOTE !BANG @AT #POUND $$DOLLAR %PERCENT ^CARET &AMP *STAR (LPAREN )RPAREN -DASH +PLUS =EQ {LBRACE }RBRACE [LBRACK ]RBRACK \\BSLASH |PIPE :COLON ;SEMI \"DQUOTE 'SQUOTE <LT >GT ,COMMA .DOT ?QMARK /SLASH "
+
+const CONTROL: str = "NULL SOH STX ETX EOT ENQ ACK BEL BS TAB LF VTAB FF CR SO SI DLE DC1 DC2 DC3 DC4 NAK SYN ETB CAN EM SUB ESC FS GS RS US "
+
+/// The `n`th word of a list that has a space after every word.
+priv fn word_at(list: str, n: u32) -> str {
+    let i: u64 = 0
+    let left = n
+    while left > 0 {
+        if list.byte(i) == 32 { left -= 1 }
+        i += 1
+    }
+    let out = ""
+    while list.byte(i) != 32 {
+        out.push_scalar(list.byte(i).to_u32())
+        i += 1
+    }
+    out
+}
+
+/// What a name is called in C.
+priv fn identifier(name: str) -> str {
+    let out = ""
+    for ch in name.chars() {
+        let c: u32 = ch
+        if (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c == 95 {
+            out.push_scalar(c)
+            continue
+        }
+        let word = ""
+        if c < 32 {
+            word = word_at(CONTROL, c)
+        } else if c == 32 {
+            if name.len() != 1 { continue }
+            word = "SPACE"
+        } else if c == 0x7F {
+            word = "DEL"
+        } else if c == 0xFEFF {
+            word = "BOM"
+        } else if c > 0xFFFF {
+            out.push("U${hex(c, 8)}")
+            continue
+        } else if c > 0x7F {
+            out.push("u${hex(c, 4)}")
+            continue
+        } else {
+            // Look for " c" in the list, and take the word after it.
+            let i: u64 = 6
+            while SPECIAL.byte(i) != 32 || SPECIAL.byte(i + 1).to_u32() != c { i += 1 }
+            i += 2
+            while SPECIAL.byte(i) != 32 {
+                word.push_scalar(SPECIAL.byte(i).to_u32())
+                i += 1
+            }
+        }
+        if out.len() > 0 && !out.ends_with("_") { out.push("_") }
+        out.push(word)
+    }
+    out
+}
+
+priv fn hex(x: u32, width: u32) -> str {
+    let out = ""
+    let digits = width
+    while digits < 8 && x >> (digits * 4) != 0 { digits += 1 }
+    while digits > 0 {
+        digits -= 1
+        let d = (x >> (digits * 4)) & 15
+        out.push_scalar(if d < 10 { 48 + d } else { 87 + d })
+    }
+    out
+}
+
+fn count_tokens(g: Grammar, t: ParseTable) -> u64 {
+    let n: u64 = 0
+    for s in t.symbols {
+        if is_terminal(s) || s == SYM_END || (is_external(s) && g.externals[s].internal == SYM_NONE) { n += 1 }
+    }
+    n
+}
+
+fn Layout.alias_id(r: Layout, alias: u32) -> str { r.alias_ids.lookup(alias) ?? "" }
+
+/// By non-terminal, the C names of all aliases that it has somewhere.
+fn other_names(r: Layout, g: Grammar, t: ParseTable) -> Vec<Vec<str>> {
+    let names: Vec<Vec<str>> = []
+    for _ in g.variables { names.push([]) }
+    for v in g.variables {
+        for p in v.first..v.last {
+            for k in g.prods[p].start..g.prods[p].start + g.prods[p].len {
+                let step = g.steps[k]
+                if step.alias == 0 || !is_non_terminal(step.sym) || (g.default_aliases.lookup(step.sym) ?? 0) == step.alias { continue }
+                if r.ids[t.sets.slot(step.sym)].len() == 0 || !r.alias_ids.contains(step.alias) { continue }
+                names[sym_index(step.sym)].push(r.alias_id(step.alias))
+            }
+        }
+    }
+    for i in 0..names.len() {
+        names[i].sort()
+        names[i].dedup()
+    }
+    names
+}
+
+/// How many of the state's transitions upstream's C lexer has in a table: the ones on single characters
+/// that come first, if there are many.
+fn mapped_count(s: LexState) -> u64 {
+    let simple: u64 = 0
+    let ranges: u64 = 0
+    while simple < s.to.len() && s.to[simple].in_token {
+        let all = true
+        for (first, last) in s.chars[simple].scalar_ranges() {
+            if last > first + 1 || last > 0xFFFF { all = false }
+        }
+        if !all { break }
+        ranges += s.chars[simple].range_count()
+        simple += 1
+    }
+    if ranges >= 8 { simple } else { 0 }
+}
+
+/// How upstream's C lexer tests for a set of characters: `(large || asserted) && !missing`.
+struct Condition {
+    /// Index of a large set, or `NONE32`.
+    large: u32
+    asserted: CharSet
+    missing: CharSet
+}
+
+/// The condition for some characters, given those that earlier conditions rule out.
+fn condition_of(t: Tables, chars: CharSet, done: CharSet) -> Condition {
+    let wanted = chars.simplify_ignoring(done)
+    // Find the large set that needs the fewest corrections.
+    let best = NONE32
+    let fewest: u64 = 0
+    let extra = CharSet.new()
+    let missing = CharSet.new()
+    if wanted.range_count() >= MANY_RANGES {
+        for k in 0..t.lex.large.len() {
+            if !wanted.intersects(t.lex.large[k]) { continue }
+            let more = wanted.difference(t.lex.large[k]).simplify_ignoring(done)
+            let fewer = t.lex.large[k].difference(wanted).simplify_ignoring(done)
+            let count = more.range_count() + fewer.range_count()
+            if count >= wanted.range_count() || (best != NONE32 && fewest < count) { continue }
+            best = k.to_u32()
+            fewest = count
+            extra = move more
+            missing = move fewer
+        }
+    }
+    if best == NONE32 { extra = move wanted }
+    Condition { large: best, asserted: move extra, missing: move missing }
+}
+
+/// A symbol list of a small state, with what the symbols have in common.
+struct Shared {
+    value: u32
+    is_goto: bool
+    symbols: Vec<u32>
+}
+
+/// The number of each symbol, by slot.
+fn symbol_ranks(r: Layout, t: ParseTable) -> Vec<u32> {
+    let rank: Vec<u32> = Vec.filled(r.ids.len(), 0)
+    for i in 0..t.symbols.len() { rank[t.sets.slot(t.symbols[i])] = i.to_u32() }
+    rank
+}
+
+/// What a small state does, in the order upstream has it.
+fn small_state_groups(t: ParseTable, i: u64, rank: Vec<u32>, mut places: Memo, mut order: Vec<(u32, u32)>, mut next: u32) -> Vec<Shared> {
+    let groups: Vec<Shared> = []
+    let group_of = Memo.new()
+    let entries = t.states[i].entries.clone()
+    entries.sort_by { a, b => rank[t.sets.slot(a.sym)].cmp(rank[t.sets.slot(b.sym)]) }
+    for e in entries {
+        let place = place_of(t, mut places, mut order, mut next, e.list)
+        add_shared(mut groups, mut group_of, place, false, e.sym)
+    }
+    for x in t.states[i].gotos {
+        add_shared(mut groups, mut group_of, if x.state == GOTO_EXTRA { i.to_u32() } else { x.state }, true, x.sym)
+    }
+    groups.sort_by { a, b =>
+        if a.symbols.len() != b.symbols.len() { a.symbols.len().cmp(b.symbols.len()) }
+        else if a.is_goto != b.is_goto { if b.is_goto { .Less } else { .Greater } }
+        else { a.value.cmp(b.value) }
+    }
+    for k in 0..groups.len() { groups[k].symbols.sort() }
+    groups
+}
+
+priv fn add_shared(mut groups: Vec<Shared>, mut group_of: Memo, value: u32, is_goto: bool, sym: u32) {
+    let k = group_of.number(value.to_u64() * 2 + (if is_goto { 1u64 } else { 0u64 }))
+    if k == groups.len() { groups.push(Shared { value, is_goto, symbols: [] }) }
+    groups[k].symbols.push(sym)
+}
+
+/// Where an action list goes in upstream's table. It has the count first, then the actions.
+priv fn place_of(t: ParseTable, mut places: Memo, mut order: Vec<(u32, u32)>, mut next: u32, list: u32) -> u32 {
+    let known = places.get(list.to_u64())
+    if known != NONE32 { return known }
+    let place = next
+    places.put(list.to_u64(), place)
+    order.push((place, list))
+    next += 1 + t.actions.lists[list & ~REUSABLE].len().to_u32()
+    place
+}

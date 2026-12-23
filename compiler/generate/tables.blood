@@ -233,7 +233,6 @@ pub struct ParseState {
     /// A lookahead set.
     pub reserved: u32 = 0
     pub lex_state: u32 = 0
-    pub external_lex_state: u32 = 0
     pub core: u32 = 0
     /// Has a reduction that is only valid at the end of input, though others would do it too.
     pub eof_gated: bool = false
@@ -261,8 +260,6 @@ pub struct ParseTable {
     pub symbols: Vec<u32> = []
     pub infos: Vec<ProductionInfo> = []
     pub max_alias_len: u32 = 1
-    /// Lookahead sets of externals.
-    pub external_states: Vec<u32> = []
 }
 
 pub fn ParseState.find(s: ParseState, sym: u32) -> u32 {

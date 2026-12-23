@@ -17,7 +17,6 @@ pub fn build_tables(mut g: Grammar, infos: Vec<VariableInfo>) -> Tables fails { 
     find_symbols(mut t, g)
     minimize_parse_table(mut t, g, facts, keywords)
     let lex = build_lex_tables(mut t, g, facts, keywords)
-    find_external_states(mut t, g)
     mark_fragile_tokens(mut t, facts)
     if t.states.len() > 0xFFFF { reject("State count `${t.states.len()}` exceeds the max value 65535.")? }
     Tables { parse: t, lex }
@@ -36,32 +35,6 @@ priv fn find_symbols(mut t: ParseTable, g: Grammar) {
     for i in 0..used.len() {
         let sym = if i < t.sets.columns() { t.sets.symbol(i.to_u32()) } else { sym_non_terminal(i - t.sets.columns().to_u64()) }
         if used[i] && sym != SYM_END && sym != SYM_END_EXTRA && !(sym == g.word && is_terminal(sym)) { t.symbols.push(sym) }
-    }
-}
-
-/// Number the sets of external tokens that states accept. Set 0 has none.
-priv fn find_external_states(mut t: ParseTable, g: Grammar) {
-    t.external_states.push(0)
-    if g.externals.len() == 0 { return }
-    for i in 0..t.states.len() {
-        let row = t.sets.blank()
-        for e in t.states[i].entries {
-            if is_external(e.sym) { set_bit(mut row, t.sets.column(e.sym)) }
-            // The last external that is also this terminal.
-            let k = g.externals.len()
-            while k > 0 && is_terminal(e.sym) {
-                k -= 1
-                if g.externals[k].internal == e.sym {
-                    set_bit(mut row, t.sets.column(sym_external(k)))
-                    break
-                }
-            }
-        }
-        let set = t.sets.intern(row)
-        let at: u64 = 0
-        while at < t.external_states.len() && t.external_states[at] != set { at += 1 }
-        if at == t.external_states.len() { t.external_states.push(set) }
-        t.states[i].external_lex_state = at.to_u32()
     }
 }
 

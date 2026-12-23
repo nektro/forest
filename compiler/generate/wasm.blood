@@ -2,7 +2,7 @@ namespace ts.gen
 
 // A language as a WebAssembly module, of the kind that web-tree-sitter loads: position-independent,
 // with a `dylink.0` section, as Emscripten's side modules are. Its memory holds the same tables as
-// the C parser. The lexers are tables as well here, and one function that runs them.
+// upstream's C parser. The lexers are tables as well here, and one function that runs them.
 //
 // In the file, the large tables are packed. They are unpacked into memory after the module's data
 // when `__wasm_apply_data_relocs` runs, which is before anything else.
