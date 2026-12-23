@@ -7,7 +7,7 @@
 
 A bundle of tree-sitter grammars for syntax highlighting your website.
 
-The demo is at https://github.com/nektro/forest/.
+The demo is at https://nektro.github.io/forest/.
 
 | Language | Directory | External scanner |
 | --- | --- | --- |
