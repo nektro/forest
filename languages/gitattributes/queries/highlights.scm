@@ -28,14 +28,6 @@
 
 (attribute_name) @property
 
-; Attributes git itself reads (gitattributes(5)), and the built-in `binary`
-; macro.
-((attribute_name) @property.builtin
-  (#any-of? @property.builtin
-    "text" "eol" "crlf" "working-tree-encoding" "ident" "filter" "diff"
-    "merge" "conflict-marker-size" "whitespace" "export-ignore"
-    "export-subst" "delta" "encoding" "binary"))
-
 (attribute_value) @string
 
 (attribute

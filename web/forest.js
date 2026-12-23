@@ -52,15 +52,18 @@ function tagForCapture(capture) {
   switch (capture) {
     case "comment":
     case "comment.documentation":
+    case "string.documentation":
       return "c";
     case "punctuation.bracket":
     case "punctuation.special":
     case "punctuation.delimiter":
+    case "character.special":
       return "p";
     case "string":
     case "string.special":
     case "string.special.path":
     case "string.special.symbol":
+    case "string.special.url":
     case "character":
     case "string.regexp":
       return "s";
@@ -93,12 +96,14 @@ function tagForCapture(capture) {
     case "keyword.import":
     case "keyword.conditional.ternary":
     case "keyword.coroutine":
+    case "keyword.debug":
     case "keyword.exception":
       return "k";
     case "label":
       return "l";
     case "type":
     case "type.builtin":
+    case "type.definition":
       return "t";
     case "constant":
     case "constant.builtin":
@@ -108,6 +113,7 @@ function tagForCapture(capture) {
     case "property":
       return "pr";
     case "number":
+    case "number.float":
       return "n";
     case "attribute":
     case "tag.attribute":
@@ -115,9 +121,16 @@ function tagForCapture(capture) {
     case "tag":
       return "tg";
     case "module":
+    case "module.builtin":
       return "ns";
     case "constructor":
       return "cr";
+    case "diff.plus":
+      return "di";
+    case "diff.minus":
+      return "dd";
+    case "diff.delta":
+      return "dc";
   }
 }
 

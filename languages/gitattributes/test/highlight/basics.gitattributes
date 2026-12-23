@@ -2,15 +2,15 @@
 # <- comment
 * text=auto eol=lf
 # <- character.special
-# ^ property.builtin
+# ^ property
 #     ^ operator
 #      ^ string
 #                ^ string
 *.png binary -diff !merge
 #^ string.special.path
-#     ^ property.builtin
+#     ^ property
 #            ^ operator
-#             ^ property.builtin
+#             ^ property
 #                  ^ operator
 *.[ch] diff=cpp linguist-language=C
 #  ^ character.special

@@ -79,8 +79,7 @@ without errors. They cover macro definitions, bracket expressions such as
 ## Queries
 
 - `highlights.scm`: comments, patterns and their glob pieces, attribute
-  names (with the attributes git itself reads as `@property.builtin`), states,
-  values, and macro definitions.
+  names, states, values, and macro definitions.
 - `tags.scm`: macro definitions.
 
 ## Development
